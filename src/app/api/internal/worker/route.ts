@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { workerSecret } from "@/server/config";
 import { runChartWorker } from "@/server/chart-worker";
 import { runExpiryWorker } from "@/server/expiry-worker";
+import { runWalletWorker } from "@/server/wallet-worker";
 import { handle, json } from "@/server/http";
 
 export const runtime = "nodejs";
@@ -20,7 +21,10 @@ export function POST(request: Request) {
     ) {
       return json({ code: "NOT_FOUND" }, 404);
     }
+    const startedAt = Date.now();
     const expiry = await runExpiryWorker();
-    return json({ ...expiry, chart: await runChartWorker() });
+    const chart = await runChartWorker();
+    const wallet = await runWalletWorker(startedAt + 17_000);
+    return json({ ...expiry, chart, wallet });
   });
 }

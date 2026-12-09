@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { isAddress } from "@solana/kit";
 import { ArrowRight, ChevronDown, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { money, percent, shortAddress } from "@/lib/format";
@@ -209,6 +210,9 @@ function Compose({
   const [chosen, setChosen] = useState<Partial<Record<Side, string>>>({});
   const [note, setNote] = useState("");
   const [amount, setAmount] = useState("");
+  const [monitoredAddress, setMonitoredAddress] = useState("");
+  const walletInput = useRef<HTMLInputElement>(null);
+  const [walletError, setWalletError] = useState(false);
   const [duration, setDuration] = useState<Duration>(900);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{
@@ -232,6 +236,12 @@ function Compose({
       setAmountError(true);
       return;
     }
+    if (monitoredAddress.trim() && !isAddress(monitoredAddress.trim())) {
+      if (context.current) context.current.open = true;
+      walletInput.current?.focus();
+      setWalletError(true);
+      return;
+    }
     inFlight.current = true;
     setBusy(true);
     setError(null);
@@ -241,6 +251,7 @@ function Compose({
       reason,
       note,
       amount: amount.trim() || null,
+      monitoredAddress: monitoredAddress.trim() || null,
       duration,
     };
     const input = JSON.stringify(details);
@@ -381,6 +392,39 @@ function Compose({
           {amountError && (
             <p id="amount-error" className="notice" role="alert">
               Enter an amount from $0.01 to $999,999,999.99.
+            </p>
+          )}
+          <label className="label" htmlFor="monitored-address">
+            Public Solana address (optional)
+          </label>
+          <p className="micro mb-1" id="wallet-help">
+            We’ll check this public address for early swaps. We can’t tell what
+            you do elsewhere.
+          </p>
+          <input
+            id="monitored-address"
+            name="monitoredAddress"
+            className="w-full rounded-lg border border-[var(--control-border)] bg-surface p-3 font-mono"
+            type="text"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            maxLength={48}
+            ref={walletInput}
+            aria-invalid={walletError}
+            aria-describedby={
+              walletError ? "wallet-help wallet-error" : "wallet-help"
+            }
+            value={monitoredAddress}
+            disabled={busy}
+            onChange={(event) => {
+              setMonitoredAddress(event.target.value);
+              setWalletError(false);
+            }}
+          />
+          {walletError && (
+            <p id="wallet-error" className="notice" role="alert">
+              Enter a valid public Solana address.
             </p>
           )}
         </details>

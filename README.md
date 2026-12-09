@@ -15,13 +15,13 @@ pnpm dev
 
 Fill in `.env` before running the migration. Set `DATABASE_MIGRATION_URL` to your migration connection and `DATABASE_URL` to an isolated app connection. Generate separate 32-byte hex secrets for `WORKER_SECRET` and `RATE_LIMIT_HASH_SECRET` with `openssl rand -hex 32`.
 
-CoinGecko indexes Solana mainnet pools. ColdFeet validates mints with Solana Kit and keeps the selected mint, pool and price side fixed for the start and expiry observations and the Rollercoaster chart.
+CoinGecko indexes Solana mainnet pools. ColdFeet validates mints with Solana Kit and keeps the selected mint, pool and price side fixed for the start and expiry observations and the Rollercoaster chart. Optional wallet checks use CoinGecko’s indexed Solana trades and finalized Solana RPC data. Wallet evidence is private and scoped to the supplied address and that ticket’s actual wait. The worker corroborates supported Jupiter routes and marks swaps with uncertain attribution as inconclusive.
 
 ## Deploy the worker
 
 1. Run `pnpm db:migrate` through a Supabase direct or session-pooler connection. During an upgrade from the five-minute version, make the new worker active before resuming dispatch. Create the `coldfeet_app` login with a unique password, then apply [ops/runtime-role.sql](ops/runtime-role.sql) as the migration owner. Set Vercel's `DATABASE_URL` to this login's transaction-pooler URL with TLS. Keep the `coldfeet` schema private.
 2. Set the deployment's `APP_ORIGIN` to its HTTPS origin. Set the CoinGecko key and both generated secrets on the server. If Vercel picks a different pnpm version, enable Corepack for the project so it honors `packageManager`.
-3. In Supabase Vault, save the deployment's full `/api/internal/worker` URL as `coldfeet_worker_url` and the matching bearer secret as `coldfeet_worker_secret`. Apply [ops/supabase-cron.sql](ops/supabase-cron.sql) as the migration owner. For a Vercel-protected pilot, also save its automation bypass in Vault as `coldfeet_vercel_automation_bypass`. Cron sends it as a header. The URL must accept authenticated worker requests from Supabase without a browser login. Inspect the `coldfeet-expiry` Cron history and worker logs after freezing a ticket.
+3. In Supabase Vault, save the deployment's full `/api/internal/worker` URL as `coldfeet_worker_url` and the matching bearer secret as `coldfeet_worker_secret`. Apply [ops/supabase-cron.sql](ops/supabase-cron.sql) as the migration owner. For a Vercel-protected pilot, also save its automation bypass in Vault as `coldfeet_vercel_automation_bypass`. Cron sends it as a header. The URL must accept authenticated worker requests from Supabase without a browser login. Reapply the runtime grants and Cron SQL when upgrading to wallet checks. Inspect the `coldfeet-expiry` Cron history and worker logs after freezing a ticket.
 
 ## Verify
 

@@ -128,6 +128,8 @@ it("keeps denominators, unanswered outcomes and buy/sell labels independent", ()
       adherence: "held",
       market: "lower",
       reported: false,
+      reportedEarly: false,
+      evidence: "unchecked",
       count: 3,
     },
     {
@@ -137,6 +139,8 @@ it("keeps denominators, unanswered outcomes and buy/sell labels independent", ()
       adherence: "caved",
       market: "unavailable",
       reported: true,
+      reportedEarly: true,
+      evidence: "found",
       count: 2,
     },
     {
@@ -146,6 +150,8 @@ it("keeps denominators, unanswered outcomes and buy/sell labels independent", ()
       adherence: null,
       market: "unopened",
       reported: false,
+      reportedEarly: false,
+      evidence: "checking",
       count: 1,
     },
   ]);
@@ -161,5 +167,9 @@ it("keeps denominators, unanswered outcomes and buy/sell labels independent", ()
       sell: { total: 2, unanswered: 2 },
     },
     market: { lower: 3, unavailable: 2, unopened: 1 },
+    evidence: {
+      buy: { unchecked: 3, checking: 1 },
+      sell: { found: 2, both: 2, observedOnly: 0, reportedOnly: 0 },
+    },
   });
 });

@@ -7,6 +7,7 @@ import { db } from "@/server/db";
 import { actors } from "@/server/schema";
 import {
   deleteTicket,
+  freezeInput,
   freezeTicket,
   getTicket,
   thawTicket,
@@ -21,7 +22,10 @@ import {
   runExpiryWorker,
 } from "@/server/expiry-worker";
 import { MarketError, samplePools } from "@/server/coingecko";
-import { parsePools, WRAPPED_SOL } from "@/server/market-facts";
+import { address, parsePools, WRAPPED_SOL } from "@/server/market-facts";
+import { claimWallet, finishWallet } from "@/server/wallet-worker";
+import { emptyWalletScan } from "@/server/wallet-scan";
+import historical from "./fixtures/solana-swaps.json";
 import type { Asset, MarketAttempt } from "@/lib/tickets";
 
 vi.mock("@/server/coingecko", async (importOriginal) => {
@@ -405,6 +409,192 @@ describe.skipIf(!testUrl)("isolated PostgreSQL ticket lifecycle", () => {
       await testSql`select (select count(*) from coldfeet.jobs where cooldown_id = ${cooldown})::int as jobs,
       (select count(*) from coldfeet.charts where cooldown_id = ${cooldown})::int as charts`;
     expect(removed[0]).toEqual({ jobs: 0, charts: 0 });
+  });
+
+  it("validates exact addresses and writes each wallet job in the original Freeze transaction", async () => {
+    const [{ id: actor }] = await db().insert(actors).values({}).returning();
+    const monitoredAddress = address.parse(historical[0].address);
+    const input = { ...payload(), monitoredAddress };
+    expect(freezeInput.parse(input).monitoredAddress).toBe(monitoredAddress);
+    expect(
+      freezeInput.safeParse({ ...input, monitoredAddress: "invalid.sol" })
+        .success,
+    ).toBe(false);
+    vi.mocked(samplePools).mockResolvedValue(sample());
+    await testSql`alter table coldfeet.wallet_jobs add constraint test_reject_wallet check (sequence <> 2) not valid`;
+    try {
+      await expect(freezeTicket(actor, input)).rejects.toThrow();
+      expect(await getRecord(actor)).toMatchObject({ tickets: [] });
+    } finally {
+      await testSql`alter table coldfeet.wallet_jobs drop constraint test_reject_wallet`;
+    }
+    const [first, second] = await Promise.all([
+      freezeTicket(actor, input),
+      freezeTicket(actor, input),
+    ]);
+    expect(first.id).toBe(second.id);
+    await expect(
+      freezeTicket(actor, {
+        ...input,
+        monitoredAddress: address.parse(historical[1].address),
+      }),
+    ).rejects.toMatchObject({ code: "FREEZE_ALREADY_COMMITTED" });
+    const scheduled =
+      async () => testSql`select j.sequence, extract(epoch from j.run_at - least(c.deadline, p.ended_early_at))::integer as delay
+      from coldfeet.wallet_jobs j join coldfeet.participations p on p.id = j.participation_id
+      join coldfeet.cooldowns c on c.id = p.cooldown_id where p.id = ${first.id} order by j.sequence`;
+    expect(await scheduled()).toEqual([
+      { sequence: 1, delay: 30 },
+      { sequence: 2, delay: 300 },
+      { sequence: 3, delay: 1800 },
+    ]);
+    const active = await updateTicket(actor, first.id, {
+      action: "report",
+      value: "bought",
+    });
+    expect(active.state).toBe("active");
+    expect(active).not.toHaveProperty("evidence");
+    const ended = await updateTicket(actor, first.id, { action: "endEarly" });
+    expect(ended).toMatchObject({
+      state: "ended_early",
+      deadline: active.deadline,
+    });
+    expect(ended).not.toHaveProperty("evidence");
+    expect(await scheduled()).toEqual([
+      { sequence: 1, delay: 30 },
+      { sequence: 2, delay: 300 },
+      { sequence: 3, delay: 1800 },
+    ]);
+
+    const opened = await thawTicket(actor, first.id, "skip");
+    expect(opened).toMatchObject({
+      evidence: {
+        status: "checking",
+        address: monitoredAddress,
+        endsAt: new Date(ended.endedEarlyAt ?? "").toISOString(),
+        history: [],
+      },
+    });
+    expect(
+      await updateTicket(actor, first.id, { action: "final", value: "pass" }),
+    ).toMatchObject({ final: "pass" });
+    expect(await getTicket(owner, first.id)).toBeNull();
+    await deleteTicket(actor, first.id);
+  });
+
+  it("recovers a persisted wallet scan and appends both reconciliations without overwriting an owner report", async () => {
+    const [{ id: actor }] = await db().insert(actors).values({}).returning();
+    vi.mocked(samplePools).mockResolvedValue(sample());
+    const { id } = await freezeTicket(actor, {
+      ...payload(),
+      monitoredAddress: address.parse(historical[0].address),
+    });
+    await updateTicket(actor, id, { action: "adherence", value: "caved" });
+    await updateTicket(actor, id, { action: "endEarly" });
+    const due = async (sequence: number) => {
+      await testSql`update coldfeet.wallet_jobs set run_at = now() - interval '1 second' where participation_id = ${id} and sequence = ${sequence}`;
+    };
+    await due(1);
+    await due(2);
+    const leases = (await Promise.all([claimWallet(), claimWallet()])).filter(
+      Boolean,
+    );
+    expect(leases).toHaveLength(1);
+    const [firstLease] = leases;
+    expect(firstLease.sequence).toBe(1);
+    const partial = emptyWalletScan();
+    partial.scan.pages = 1;
+    partial.cursors = ["cursor"];
+    expect(
+      await finishWallet(firstLease, partial, { done: false, delayMs: 10_000 }),
+    ).toBe(true);
+    expect(await claimWallet()).toBeUndefined();
+    await due(1);
+    const retry = await claimWallet();
+    expect(retry.progress?.cursors).toEqual(["cursor"]);
+    await testSql`update coldfeet.wallet_jobs set lease_until = now() - interval '1 second' where participation_id = ${id} and sequence = 1`;
+    const recovered = await claimWallet();
+    expect(recovered.interruptions).toBe(1);
+    expect(await finishWallet(retry, partial, { done: true })).toBe(false);
+    partial.scan.reachedEnd = true;
+    expect(await finishWallet(recovered, partial, { done: true })).toBe(true);
+
+    const reconcile = await claimWallet();
+    expect(reconcile.sequence).toBe(2);
+    const match = emptyWalletScan();
+    match.scan.reachedEnd = true;
+    match.scan.matches = [
+      {
+        signature: historical[0].rpc.transaction.signatures[0],
+        blockAt: reconcile.startsAt,
+        basis: "finalized_swap",
+      },
+    ];
+    expect(await finishWallet(reconcile, match, { done: true })).toBe(true);
+    expect(await getTicket(actor, id)).not.toHaveProperty("evidence");
+    expect((await getRecord(actor)).tickets[0].evidence).toBe("checking");
+    expect(await thawTicket(actor, id, "skip")).toMatchObject({
+      evidence: { status: "found" },
+    });
+
+    await due(3);
+    const final = await claimWallet();
+    expect(final.sequence).toBe(3);
+    const failed = emptyWalletScan();
+    failed.scan.issues = ["rpc_unavailable"];
+    expect(await finishWallet(final, failed, { done: true })).toBe(true);
+    expect(await claimWallet()).toBeUndefined();
+    expect(await getTicket(actor, id)).toMatchObject({
+      adherence: "caved",
+      evidence: {
+        status: "found",
+        recheckAt: null,
+        history: [
+          { sequence: 1, outcome: "none_found" },
+          { sequence: 2, outcome: "found", correction: "found_on_recheck" },
+          { sequence: 3, outcome: "inconclusive" },
+        ],
+      },
+    });
+    const record = await getRecord(actor);
+    expect(record.tickets[0]).not.toHaveProperty("monitoredAddress");
+    expect(record.summary.evidence.buy).toMatchObject({
+      found: 1,
+      both: 1,
+      reportedOnly: 0,
+      observedOnly: 0,
+    });
+    await expect(deleteTicket(owner, id)).rejects.toMatchObject({
+      status: 404,
+    });
+    await deleteTicket(actor, id);
+    expect(await finishWallet(final, match, { done: true })).toBe(false);
+    expect(
+      await testSql`select sequence from coldfeet.evidence_checks where participation_id = ${id}`,
+    ).toHaveLength(0);
+  });
+
+  it("rejects a wallet worker that returns after its ticket was deleted", async () => {
+    const [{ id: actor }] = await db().insert(actors).values({}).returning();
+    vi.mocked(samplePools).mockResolvedValueOnce(sample());
+    const { id } = await freezeTicket(actor, {
+      ...payload(),
+      monitoredAddress: address.parse(historical[0].address),
+    });
+    await updateTicket(actor, id, { action: "endEarly" });
+    await testSql`update coldfeet.wallet_jobs set run_at = now() - interval '1 second' where participation_id = ${id} and sequence = 1`;
+    const lease = await claimWallet();
+    expect(lease.participation_id).toBe(id);
+    await deleteTicket(actor, id);
+    expect(await finishWallet(lease, emptyWalletScan(), { done: true })).toBe(
+      false,
+    );
+    expect(
+      await testSql`select sequence from coldfeet.wallet_jobs where participation_id = ${id}`,
+    ).toHaveLength(0);
+    expect(
+      await testSql`select sequence from coldfeet.evidence_checks where participation_id = ${id}`,
+    ).toHaveLength(0);
   });
 
   it("keeps summaries over the whole record while paginating newest-first", async () => {

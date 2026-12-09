@@ -1,8 +1,15 @@
 import "server-only";
 import { and, count, desc, eq, sql } from "drizzle-orm";
 import { type RecordMarket, summarizeRecord } from "@/lib/record";
+import type { EvidenceStatus } from "@/lib/wallet-evidence";
 import { db } from "./db";
-import { cooldowns, decisions, participations, resolutions } from "./schema";
+import {
+  cooldowns,
+  decisions,
+  evidenceChecks,
+  participations,
+  resolutions,
+} from "./schema";
 
 const market = sql<RecordMarket>`case
   when ${decisions.reflection} is null then 'unopened'
@@ -19,6 +26,24 @@ export async function getRecord(
 ) {
   const connection = db();
   const owner = eq(participations.actorId, actor);
+  const latest = connection
+    .select({ outcome: evidenceChecks.effectiveOutcome })
+    .from(evidenceChecks)
+    .where(eq(evidenceChecks.participationId, participations.id))
+    .orderBy(desc(evidenceChecks.sequence))
+    .limit(1)
+    .as("latest_wallet_check");
+  const evidence = sql<EvidenceStatus>`case
+    when ${participations.monitoredAddress} is null then 'unchecked'
+    when ${decisions.reflection} is null then 'checking'
+    else coalesce(${latest.outcome}::text, 'checking')
+  end`;
+  const reportedEarly = sql<boolean>`coalesce(
+    ${decisions.adherence} = 'caved' or (
+      ${decisions.reportedAction}::text = (case when ${participations.side} = 'buy' then 'bought' else 'sold' end)
+      and ${decisions.reportedAt} >= ${participations.joinedAt}
+      and ${decisions.reportedAt} < least(${participations.endedEarlyAt}, ${cooldowns.deadline})
+    ), false)`;
   const [rows, counts] = await Promise.all([
     connection
       .select({
@@ -34,6 +59,7 @@ export async function getRecord(
         opened: sql<boolean>`${decisions.reflection} is not null`,
         final: decisions.final,
         market: market.as("market"),
+        evidence: evidence.as("evidence"),
         change: sql<
           string | null
         >`case when ${decisions.reflection} is not null then ${resolutions.change}::text end`,
@@ -45,6 +71,7 @@ export async function getRecord(
       .innerJoin(cooldowns, eq(cooldowns.id, participations.cooldownId))
       .leftJoin(decisions, eq(decisions.participationId, participations.id))
       .leftJoin(resolutions, eq(resolutions.cooldownId, cooldowns.id))
+      .leftJoinLateral(latest, sql`true`)
       .where(
         and(
           owner,
@@ -63,12 +90,15 @@ export async function getRecord(
         adherence: decisions.adherence,
         reported: sql<boolean>`${decisions.reportedAction} is not null`,
         market,
+        evidence,
+        reportedEarly,
         count: count(),
       })
       .from(participations)
       .innerJoin(cooldowns, eq(cooldowns.id, participations.cooldownId))
       .leftJoin(decisions, eq(decisions.participationId, participations.id))
       .leftJoin(resolutions, eq(resolutions.cooldownId, cooldowns.id))
+      .leftJoinLateral(latest, sql`true`)
       .where(owner)
       .groupBy(
         participations.side,
@@ -77,6 +107,8 @@ export async function getRecord(
         decisions.adherence,
         sql`${decisions.reportedAction} is not null`,
         market,
+        evidence,
+        reportedEarly,
       ),
   ]);
   return {

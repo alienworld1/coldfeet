@@ -30,7 +30,7 @@ export class MarketError extends Error {
   }
 }
 
-function retryAfter(header: string | null) {
+export function retryAfter(header: string | null) {
   if (!header) return null;
   const delay = /^\d+$/.test(header)
     ? Number(header) * 1000
@@ -39,14 +39,19 @@ function retryAfter(header: string | null) {
 }
 
 async function marketFetch(
-  kind: "search" | "snapshot" | "chart",
+  kind: "search" | "snapshot" | "chart" | "wallet",
   url: URL,
   scheduled = false,
 ) {
   // Limit charts within the scheduled budget so they leave capacity for expiry sampling.
   if (kind === "chart" && !(await takeRate("coingecko", "chart", 12)))
     throw new MarketError("budget", 60_000);
-  const budget = scheduled || kind === "chart" ? "expiry" : "interactive";
+  if (kind === "wallet" && !(await takeRate("coingecko", "wallet", 12)))
+    throw new MarketError("budget", 60_000);
+  const budget =
+    scheduled || kind === "chart" || kind === "wallet"
+      ? "expiry"
+      : "interactive";
   if (!(await takeRate("coingecko", budget, 60)))
     throw new MarketError("budget", 60_000);
   let key: string;
@@ -62,7 +67,9 @@ async function marketFetch(
     response = await fetch(url, {
       cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.timeout(kind === "search" ? 8000 : 5000),
+      signal: AbortSignal.timeout(
+        kind === "search" || kind === "wallet" ? 8000 : 5000,
+      ),
       headers: { "x-cg-pro-api-key": key, Accept: "application/json" },
     });
     console.info(
@@ -218,4 +225,16 @@ export async function sampleChart(window: ChartWindow) {
   const series = normalizeChart(payload, window, fetchFacts.fetchedAt);
   if (!series) throw new MarketError("contract");
   return series;
+}
+
+export async function sampleWalletPage(
+  address: string,
+  params: URLSearchParams,
+) {
+  const url = new URL(
+    `/api/v3/onchain/networks/solana/wallets/${address}/trades`,
+    marketOrigin,
+  );
+  url.search = params.toString();
+  return marketFetch("wallet", url);
 }

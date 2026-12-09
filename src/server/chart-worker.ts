@@ -25,7 +25,7 @@ export async function claimCharts() {
       select j.cooldown_id from coldfeet.jobs j
       where j.kind = 'chart' and ((j.state = 'pending' and j.run_at <= statement_timestamp())
          or (j.state = 'leased' and j.lease_until <= statement_timestamp()))
-      order by j.run_at, j.cooldown_id limit 3
+      order by j.run_at, j.cooldown_id limit 2
       for update of j skip locked
     ), claimed as (
       update coldfeet.jobs j set state = 'leased', attempts = least(j.attempts + 1, 3),

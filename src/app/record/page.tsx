@@ -4,6 +4,7 @@ import { z } from "zod";
 import { Attribution, LocalTime } from "@/components/ticket-paper";
 import { percent } from "@/lib/format";
 import { durationLabels, finalLabels, intentLabel, sides } from "@/lib/tickets";
+import { evidenceLabel } from "@/lib/wallet-evidence";
 import { getRecord } from "@/server/record-service";
 import { actorId } from "@/server/session";
 
@@ -75,6 +76,34 @@ export default async function RecordPage({
                   </div>
                 );
               })}
+              {sides
+                .filter((side) => summary.decisions[side].total > 0)
+                .map((side) => {
+                  const wallet = summary.evidence[side];
+                  const total = summary.decisions[side].total;
+                  if (wallet.unchecked === total && !wallet.reportedOnly)
+                    return null;
+                  return (
+                    <div key={side}>
+                      <dt>Wallet checks · {intentLabel(side)}</dt>
+                      <dd>
+                        {wallet.found} with a match · {wallet.none_found} with
+                        no match · {wallet.inconclusive} inconclusive ·{" "}
+                        {wallet.checking} pending or unopened ·{" "}
+                        {wallet.unchecked} unchecked out of {total}
+                      </dd>
+                      <dd>
+                        {wallet.reportedOnly +
+                          wallet.observedOnly +
+                          wallet.both}{" "}
+                        of {total} tickets with early activity (
+                        {wallet.reportedOnly} reported only ·{" "}
+                        {wallet.observedOnly} address match only · {wallet.both}{" "}
+                        both)
+                      </dd>
+                    </div>
+                  );
+                })}
               <div>
                 <dt>Observed prices · {summary.windowLabel}</dt>
                 <dd>
@@ -127,6 +156,13 @@ export default async function RecordPage({
                             ? ` · ${finalLabels[ticket.side][ticket.final]}`
                             : " · No final decision")}
                       </p>
+                      {(ticket.opened || ticket.evidence !== "unchecked") && (
+                        <p className="time-detail">
+                          {ticket.opened
+                            ? evidenceLabel(ticket.evidence, ticket.side)
+                            : "Wallet check selected"}
+                        </p>
+                      )}
                     </div>
                     <span className="flex items-center gap-2">
                       <span className="ticket-stamp font-mono text-xs">

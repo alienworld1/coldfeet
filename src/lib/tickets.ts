@@ -1,3 +1,4 @@
+import type { WalletEvidence } from "./wallet-evidence";
 export const sides = ["buy", "sell"] as const;
 export type Side = (typeof sides)[number];
 
@@ -159,6 +160,7 @@ export type TicketView = Asset & {
         final: FinalDecision | null;
         result: MarketResult | null;
         chart: ChartResult;
+        evidence: WalletEvidence;
       }
   );
 

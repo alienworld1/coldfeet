@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import postgres from "postgres";
+import historical from "../fixtures/solana-swaps.json";
 
 const origin = process.env.LOCAL_E2E_ORIGIN;
 const testDatabase = process.env.LOCAL_E2E_DATABASE_URL;
@@ -227,6 +228,9 @@ test("reload resumes at expiry and a failed chart leaves the final decision avai
     page.getByText("Couldn’t load chart.", { exact: false }),
   ).toBeVisible();
   await expect(page.getByText("Expiry request failed")).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Did You Cave?" }).getByRole("status"),
+  ).toHaveText("No address checked");
   await page.getByRole("button", { name: "Pass", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Pass", exact: true }),
@@ -243,4 +247,144 @@ test("reload resumes at expiry and a failed chart leaves the final decision avai
   ).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByLabel("Did you stick with it?")).toHaveValue("held");
   await expect(page.getByText("Before opening · Skipped")).toBeVisible();
+});
+
+test("private wallet evidence appears after Thaw and leaves the final decision available", async ({
+  browser,
+  page,
+}) => {
+  const { origin, database } = fixtureSettings();
+  const monitored = historical[0];
+  const signature = monitored.rpc.transaction.signatures[0];
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await compose(page);
+  await page.getByRole("radio", { name: "It's pumping." }).check();
+  await page.getByText("Private context", { exact: true }).click();
+  const input = page.getByLabel("Public Solana address (optional)");
+  await input.fill("coldfeet.sol");
+  await page.getByRole("button", { name: "Freeze ticket" }).click();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveAttribute("aria-invalid", "true");
+  await expect(
+    page.getByText("Enter a valid public Solana address."),
+  ).toBeVisible();
+  await input.fill(monitored.address);
+  await page.getByRole("button", { name: "Freeze ticket" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("timer")).toBeVisible({ timeout: 18_000 });
+
+  const endpoint = `${origin}/api${new URL(page.url()).pathname}`;
+  const id = new URL(page.url()).pathname.split("/").at(-1);
+  if (!id) throw new Error("Missing ticket id");
+  await page
+    .getByRole("button", { name: "End wait early", exact: true })
+    .click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "End wait early" })
+    .click();
+  await page.getByRole("button", { name: "Thaw", exact: true }).click();
+  const concealed = await (await page.request.get(endpoint)).text();
+  expect(concealed).not.toContain(monitored.address);
+  await expect(
+    page.getByRole("heading", { name: "Did You Cave?" }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Skip to market result" }).click();
+  const panel = page.getByRole("region", { name: "Did You Cave?" });
+  await expect(panel.getByText("Wallet check pending")).toBeVisible();
+  await expect(panel.getByText(monitored.address)).toBeVisible();
+  await page.getByRole("button", { name: "Pass", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Pass", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await page.getByLabel("Did you stick with it?").selectOption("held");
+  await expect
+    .poll(
+      async () => (await (await page.request.get(endpoint)).json()).adherence,
+    )
+    .toBe("held");
+
+  // Insert an isolated reconciliation result to exercise rendering without waiting 30 minutes.
+  const sql = postgres(database);
+  try {
+    await sql.begin(async (tx) => {
+      const [scope] =
+        await tx`select joined_at, ended_early_at from coldfeet.participations where id = ${id}`;
+      const common = {
+        firstQueriedAt: scope.ended_early_at,
+        pages: 1,
+        reachedEnd: true,
+        candidates: 0,
+        candidateSignatures: [],
+        transactionsChecked: 0,
+        issues: [],
+        matches: [],
+      };
+      const confirmed = {
+        ...common,
+        reachedEnd: false,
+        candidates: 1,
+        candidateSignatures: [signature],
+        transactionsChecked: 1,
+        issues: ["page_limit"],
+        matches: [
+          {
+            signature,
+            blockAt: scope.joined_at,
+            basis: "finalized_native_swap",
+          },
+        ],
+      };
+      await tx`update coldfeet.wallet_jobs set state = 'complete' where participation_id = ${id} and sequence in (1,2)`;
+      await tx`insert into coldfeet.evidence_checks (participation_id, sequence, address, side, starts_at, ends_at, outcome, effective_outcome, correction, scan)
+        values (${id}, 1, ${monitored.address}, 'buy', ${scope.joined_at}, ${scope.ended_early_at}, 'none_found', 'none_found', null, ${tx.json(common)}),
+        (${id}, 2, ${monitored.address}, 'buy', ${scope.joined_at}, ${scope.ended_early_at}, 'found', 'found', 'found_on_recheck', ${tx.json(confirmed)})`;
+    });
+  } finally {
+    await sql.end();
+  }
+  await panel.getByRole("button", { name: "Refresh wallet status" }).click();
+  await expect(panel.getByRole("status")).toHaveText("Early purchase found");
+  await expect(
+    panel.getByText("You reported holding.", { exact: false }),
+  ).toBeVisible();
+  await expect(
+    panel.getByText("Incomplete coverage", { exact: false }),
+  ).toBeVisible();
+  await expect(
+    panel.getByRole("link", { name: /Transaction / }),
+  ).toHaveAttribute("href", `https://explorer.solana.com/tx/${signature}`);
+  await page.getByRole("button", { name: "Use dark theme" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await panel.getByText("Check history").focus();
+  await page.keyboard.press("Enter");
+  await expect(panel.getByText("No early trade found")).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(320);
+  await page.setViewportSize({ width: 640, height: 900 });
+  await page.evaluate(() => {
+    document.documentElement.style.zoom = "2";
+  });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(640);
+  await page.evaluate(() => {
+    document.documentElement.style.zoom = "";
+  });
+
+  const other = await browser.newContext();
+  try {
+    expect((await other.request.get(endpoint)).status()).toBe(404);
+    const publicHome = await other.request.get(origin);
+    expect(await publicHome.text()).not.toContain(monitored.address);
+  } finally {
+    await other.close();
+  }
+  await page.getByRole("link", { name: "My Record" }).first().click();
+  await expect(
+    page.getByRole("link", { name: /Early purchase found/ }),
+  ).toBeVisible();
+  await expect(page.getByRole("main")).not.toContainText(monitored.address);
 });

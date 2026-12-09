@@ -25,6 +25,14 @@ begin
     select 1 from coldfeet.jobs where state = 'pending' and run_at <= statement_timestamp()
     union all
     select 1 from coldfeet.jobs where state = 'leased' and lease_until <= statement_timestamp()
+    union all
+    select 1 from coldfeet.wallet_jobs j where (
+      (j.state = 'pending' and j.run_at <= statement_timestamp())
+      or (j.state = 'leased' and j.lease_until <= statement_timestamp())
+    ) and not exists (
+      select 1 from coldfeet.wallet_jobs prior where prior.participation_id = j.participation_id
+      and prior.sequence < j.sequence and prior.state <> 'complete'
+    )
   ) then
     return;
   end if;

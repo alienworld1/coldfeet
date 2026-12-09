@@ -18,7 +18,8 @@ import {
 import { MarketError, samplePools } from "./coingecko";
 import { db, type Transaction } from "./db";
 import { notFound, RequestError } from "./errors";
-import { normalizePool, usableStart } from "./market-facts";
+import { address, normalizePool, usableStart } from "./market-facts";
+import { scheduleWalletChecks, walletEvidence } from "./wallet-evidence";
 import { verifyOffer } from "./offer";
 import { requireRate } from "./rate-limit";
 import {
@@ -30,6 +31,7 @@ import {
   observations,
   participations,
   resolutions,
+  walletJobs,
 } from "./schema";
 
 export const freezeInput = z
@@ -39,6 +41,7 @@ export const freezeInput = z
     side: z.enum(sides),
     duration: z.literal(durations).optional(),
     amount: z.string().refine(validIntendedAmount).nullish(),
+    monitoredAddress: address.nullish(),
     reason: z.string().max(60),
     note: z
       .string()
@@ -93,6 +96,7 @@ export async function freezeTicket(
     reason,
     note,
     amount,
+    monitoredAddress,
     duration = FIVE_MINUTES,
   } = input;
   // Preserve the retry hash of tickets committed before duration and amount were added.
@@ -103,6 +107,7 @@ export async function freezeTicket(
     note,
     ...(duration !== FIVE_MINUTES && { duration }),
     ...(amount && { amount }),
+    ...(monitoredAddress && { monitoredAddress }),
   };
   const requestHash = createHash("sha256")
     .update(JSON.stringify(details))
@@ -190,6 +195,7 @@ export async function freezeTicket(
         reason: input.reason,
         note: input.note || null,
         amount: amount ?? null,
+        monitoredAddress,
       })
       .returning({ id: participations.id });
     await tx
@@ -203,6 +209,8 @@ export async function freezeTicket(
         runAt: new Date(Date.parse(deadline) + 20_000).toISOString(),
       },
     ]);
+    if (monitoredAddress)
+      await scheduleWalletChecks(tx, participation.id, deadline);
     await tx.insert(freezeRequests).values({
       actorId: actor,
       key,
@@ -313,28 +321,37 @@ export async function getTicket(
   if (!decision?.reflection)
     return { ...view, state: ticket.endedEarlyAt ? "ended_early" : "ready" };
 
-  const [result] = await db()
-    .select({
-      resolution: resolutions,
-      expiry: observations,
-      chart: charts,
-      chartState: jobs.state,
-    })
-    .from(cooldowns)
-    .leftJoin(resolutions, eq(resolutions.cooldownId, cooldowns.id))
-    .leftJoin(observations, eq(resolutions.observationId, observations.id))
-    .leftJoin(charts, eq(charts.cooldownId, cooldowns.id))
-    .leftJoin(
-      jobs,
-      and(eq(jobs.cooldownId, cooldowns.id), eq(jobs.kind, "chart")),
-    )
-    .where(eq(cooldowns.id, scope.id));
+  const [[result], evidence] = await Promise.all([
+    db()
+      .select({
+        resolution: resolutions,
+        expiry: observations,
+        chart: charts,
+        chartState: jobs.state,
+      })
+      .from(cooldowns)
+      .leftJoin(resolutions, eq(resolutions.cooldownId, cooldowns.id))
+      .leftJoin(observations, eq(resolutions.observationId, observations.id))
+      .leftJoin(charts, eq(charts.cooldownId, cooldowns.id))
+      .leftJoin(
+        jobs,
+        and(eq(jobs.cooldownId, cooldowns.id), eq(jobs.kind, "chart")),
+      )
+      .where(eq(cooldowns.id, scope.id)),
+    walletEvidence(
+      id,
+      ticket.monitoredAddress,
+      ticket.joinedAt,
+      ticket.endedEarlyAt ?? scope.deadline,
+    ),
+  ]);
   if (!result) return null;
   return {
     ...view,
     state: "opened",
     reflection: decision.reflection,
     final: decision.final,
+    evidence,
     chart:
       result.chartState !== "complete"
         ? { status: "pending" }
@@ -356,11 +373,12 @@ async function ownedParticipation(tx: Transaction, actor: string, id: string) {
   const [owned] = await tx.execute<{
     deadline: string;
     endedEarlyAt: string | null;
+    monitoredAddress: string | null;
   }>(sql`
-    select c.deadline::text, p.ended_early_at::text as "endedEarlyAt"
+    select c.deadline::text, p.ended_early_at::text as "endedEarlyAt", p.monitored_address as "monitoredAddress"
     from coldfeet.participations p join coldfeet.cooldowns c on c.id = p.cooldown_id
     where p.id = ${id} and p.actor_id = ${actor}
-    for update of p
+    for no key update of p
   `);
   if (!owned) throw notFound();
   const [clock] = await tx.execute<{ now: string }>(
@@ -429,11 +447,14 @@ export async function updateTicket(
     const active =
       !owned.endedEarlyAt && Date.parse(owned.now) < Date.parse(owned.deadline);
     if (input.action === "endEarly") {
-      if (active)
+      if (active) {
+        const endsAt = new Date(owned.now).toISOString();
         await tx
           .update(participations)
-          .set({ endedEarlyAt: owned.now })
+          .set({ endedEarlyAt: endsAt })
           .where(eq(participations.id, id));
+        if (owned.monitoredAddress) await scheduleWalletChecks(tx, id, endsAt);
+      }
       return;
     }
 
@@ -492,10 +513,18 @@ export async function deleteTicket(actor: string, id: string) {
     const [owned] = await tx
       .select({ cooldownId: participations.cooldownId })
       .from(participations)
-      .where(and(eq(participations.id, id), eq(participations.actorId, actor)));
+      .where(and(eq(participations.id, id), eq(participations.actorId, actor)))
+      .for("no key update");
     if (!owned) throw notFound();
 
-    // Match worker lock order before cascading to observations and chart results.
+    // Lock the jobs before cascading to their results. An in-flight request
+    // may finish its HTTP read, but then it has no lease row to write through.
+    await tx
+      .select({ sequence: walletJobs.sequence })
+      .from(walletJobs)
+      .where(eq(walletJobs.participationId, id))
+      .orderBy(walletJobs.sequence)
+      .for("update");
     await tx
       .select({ kind: jobs.kind })
       .from(jobs)

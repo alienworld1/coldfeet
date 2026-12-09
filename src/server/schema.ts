@@ -24,6 +24,13 @@ import {
   type SearchAsset,
 } from "@/lib/tickets";
 
+import {
+  evidenceOutcomes,
+  type EvidenceCorrection,
+  type EvidenceScan,
+} from "@/lib/wallet-evidence";
+import type { WalletScanProgress } from "./wallet-scan";
+
 export const app = pgSchema("coldfeet");
 const time = (name: string) =>
   timestamp(name, { withTimezone: true, mode: "string" });
@@ -43,6 +50,7 @@ export const beforeReveal = app.enum("before_reveal", reflectionChoices);
 export const finalDecision = app.enum("final_decision", finalChoices);
 export const adherence = app.enum("adherence", adherenceChoices);
 export const reportedAction = app.enum("reported_action", reportChoices);
+export const evidenceOutcome = app.enum("evidence_outcome", evidenceOutcomes);
 export const jobKind = app.enum("job_kind", ["expiry", "chart"]);
 export const jobState = app.enum("job_state", [
   "pending",
@@ -108,6 +116,7 @@ export const participations = app.table(
     reason: text().notNull(),
     note: text(),
     amount: numeric(),
+    monitoredAddress: text("monitored_address"),
     endedEarlyAt: time("ended_early_at"),
   },
   (t) => [
@@ -116,6 +125,10 @@ export const participations = app.table(
     check(
       "valid_intended_amount",
       sql`${t.amount} > 0 and ${t.amount} < 1000000000`,
+    ),
+    check(
+      "valid_monitored_address",
+      sql`${t.monitoredAddress} ~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$'`,
     ),
     check("valid_early_end", sql`${t.endedEarlyAt} >= ${t.joinedAt}`),
   ],
@@ -238,6 +251,65 @@ export const jobs = app.table(
       "job_lease_state",
       sql`(${t.state} = 'leased' AND ${t.leaseToken} IS NOT NULL AND ${t.leaseUntil} IS NOT NULL)
       OR (${t.state} <> 'leased' AND ${t.leaseToken} IS NULL AND ${t.leaseUntil} IS NULL)`,
+    ),
+  ],
+);
+
+export const walletJobs = app.table(
+  "wallet_jobs",
+  {
+    participationId: uuid("participation_id")
+      .notNull()
+      .references(() => participations.id, { onDelete: "cascade" }),
+    sequence: integer().notNull(),
+    runAt: time("run_at").notNull(),
+    state: jobState().notNull().default("pending"),
+    leaseToken: uuid("lease_token"),
+    leaseUntil: time("lease_until"),
+    interruptions: integer().notNull().default(0),
+    progress: jsonb().$type<WalletScanProgress>(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.participationId, t.sequence] }),
+    index("wallet_jobs_pending")
+      .on(t.runAt)
+      .where(sql`${t.state} = 'pending'`),
+    index("wallet_jobs_leased")
+      .on(t.leaseUntil)
+      .where(sql`${t.state} = 'leased'`),
+    check("wallet_job_sequence", sql`${t.sequence} between 1 and 3`),
+    check(
+      "wallet_job_lease_state",
+      sql`(${t.state} = 'leased' and ${t.leaseToken} is not null and ${t.leaseUntil} is not null)
+      or (${t.state} <> 'leased' and ${t.leaseToken} is null and ${t.leaseUntil} is null)`,
+    ),
+  ],
+);
+
+export const evidenceChecks = app.table(
+  "evidence_checks",
+  {
+    participationId: uuid("participation_id")
+      .notNull()
+      .references(() => participations.id, { onDelete: "cascade" }),
+    sequence: integer().notNull(),
+    address: text().notNull(),
+    side: intent().notNull(),
+    startsAt: time("starts_at").notNull(),
+    endsAt: time("ends_at").notNull(),
+    checkedAt: time("checked_at").notNull().defaultNow(),
+    outcome: evidenceOutcome().notNull(),
+    effectiveOutcome: evidenceOutcome("effective_outcome").notNull(),
+    correction: text().$type<EvidenceCorrection>(),
+    scan: jsonb().$type<EvidenceScan>().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.participationId, t.sequence] }),
+    check("evidence_check_sequence", sql`${t.sequence} between 1 and 3`),
+    check("evidence_check_interval", sql`${t.startsAt} <= ${t.endsAt}`),
+    check(
+      "evidence_check_correction",
+      sql`${t.correction} in ('found_on_recheck', 'index_changed')`,
     ),
   ],
 );

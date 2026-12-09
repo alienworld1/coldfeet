@@ -25,8 +25,21 @@ import { ClientError, responseJson } from "./http-client";
 import type { TicketAction } from "@/server/ticket-service";
 import { ConfirmAction } from "./confirm-action";
 import { CurrentMarket, TicketResult } from "./ticket-market";
+import { WalletEvidencePanel } from "./wallet-evidence";
 
 const pendingDelays = [5000, 10_000, 20_000, 30_000, 45_000, 60_000, 60_000];
+
+function needsResultRefresh(ticket: TicketView) {
+  if (ticket.state !== "opened") return false;
+  const evidence = ticket.evidence;
+  return (
+    ticket.result === null ||
+    ticket.chart.status === "pending" ||
+    (evidence.status !== "unchecked" &&
+      evidence.recheckAt !== null &&
+      Date.parse(evidence.recheckAt) <= Date.parse(ticket.serverNow))
+  );
+}
 
 export function TicketJourney({ initial }: { initial: TicketView }) {
   const [ticket, setTicket] = useState(initial);
@@ -46,10 +59,13 @@ export function TicketJourney({ initial }: { initial: TicketView }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const ticketPath = `/api/tickets/${initial.id}`;
   const opened = ticket.state === "opened";
-  const pending =
+  const pending = !deleted && needsResultRefresh(ticket);
+  const walletDue =
     !deleted &&
-    opened &&
-    (ticket.result === null || ticket.chart.status === "pending");
+    ticket.state === "opened" &&
+    ticket.evidence.status !== "unchecked"
+      ? ticket.evidence.recheckAt
+      : null;
   const active = !deleted && ticket.state === "active";
   const awaitingThaw =
     ticket.state === "ready" || ticket.state === "ended_early";
@@ -84,11 +100,7 @@ export function TicketJourney({ initial }: { initial: TicketView }) {
           }),
         );
         if (!abort.signal.aborted) accept(view);
-        return (
-          view.state === "opened" &&
-          view.result !== null &&
-          view.chart.status !== "pending"
-        );
+        return view.state === "opened" && !needsResultRefresh(view);
       } catch (err) {
         if (!abort.signal.aborted && manual)
           setError(
@@ -166,6 +178,23 @@ export function TicketJourney({ initial }: { initial: TicketView }) {
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [pending, refresh]);
+
+  useEffect(() => {
+    if (!walletDue || pending) return;
+    const checkOnReturn = () => {
+      if (!document.hidden && Date.now() >= Date.parse(walletDue))
+        void refresh();
+    };
+    const timer = window.setTimeout(
+      checkOnReturn,
+      Math.max(0, Date.parse(walletDue) - Date.now() + 10_000),
+    );
+    document.addEventListener("visibilitychange", checkOnReturn);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", checkOnReturn);
+    };
+  }, [walletDue, pending, refresh]);
 
   useEffect(() => {
     if (reflecting) heading.current?.focus();
@@ -351,6 +380,11 @@ export function TicketJourney({ initial }: { initial: TicketView }) {
               refresh={() => refresh(true)}
               refreshing={refreshing}
             />
+            <WalletEvidencePanel
+              ticket={ticket}
+              refresh={() => refresh(true)}
+              refreshing={refreshing}
+            />
             <section className="mt-5 space-y-2 border-t border-[var(--border)] pt-4">
               <h3 className="font-semibold">What will you do?</h3>
               <div
@@ -471,7 +505,7 @@ export function TicketJourney({ initial }: { initial: TicketView }) {
         {active && seconds > 0 && (
           <ConfirmAction
             label="End wait early"
-            description="The wait will end now. Your ticket stays in My Record and market data will still use the original deadline."
+            description="The wait and any wallet monitoring will end now. Your ticket stays in My Record, and market data still uses the original deadline."
             disabled={submitting}
             onConfirm={() => update({ action: "endEarly" })}
           />
