@@ -33,6 +33,17 @@ begin
       select 1 from coldfeet.wallet_jobs prior where prior.participation_id = j.participation_id
       and prior.sequence < j.sequence and prior.state <> 'complete'
     )
+    union all
+    select 1 from coldfeet.telegram_updates where
+      (state = 'pending' and run_at <= statement_timestamp())
+      or (state = 'leased' and lease_until <= statement_timestamp())
+    union all
+    select 1 from coldfeet.telegram_cards t join coldfeet.cooldowns c on c.id = t.cooldown_id where
+      (t.state = 'sending' and t.lease_until <= statement_timestamp()) or
+      (t.state in ('unsent', 'sent') and t.desired_version > t.rendered_version
+        and t.run_at <= statement_timestamp()
+        and (t.lease_until is null or t.lease_until <= statement_timestamp())
+        and (t.finalized or c.deadline > statement_timestamp()))
   ) then
     return;
   end if;
@@ -77,9 +88,28 @@ returns void
 language sql
 set search_path = ''
 as $$
+  with withdrawn as (
+    update coldfeet.iceboxes b set reason_summary = null
+    where b.reason_summary is not null and exists (
+      select 1 from coldfeet.participations p join coldfeet.actors a on a.id = p.actor_id
+      where p.cooldown_id = b.cooldown_id and p.share_reason
+        and a.last_active_at < now() - interval '180 days'
+        and not exists (select 1 from coldfeet.telegram_identities t where t.actor_id = a.id)
+    )
+    returning b.cooldown_id
+  )
+  update coldfeet.telegram_cards t set desired_version = desired_version + 1,
+    run_at = greatest(run_at, now() + interval '10 seconds')
+  from withdrawn w where t.cooldown_id = w.cooldown_id;
   delete from coldfeet.cooldowns c using coldfeet.participations p, coldfeet.actors a
-    where p.cooldown_id = c.id and p.actor_id = a.id and a.last_active_at < now() - interval '180 days';
-  delete from coldfeet.actors where last_active_at < now() - interval '180 days';
+    where p.cooldown_id = c.id and p.actor_id = a.id and a.last_active_at < now() - interval '180 days'
+      and not exists (select 1 from coldfeet.telegram_identities t where t.actor_id = a.id)
+      and not exists (select 1 from coldfeet.iceboxes b where b.cooldown_id = c.id);
+  delete from coldfeet.actors a where last_active_at < now() - interval '180 days'
+    and not exists (select 1 from coldfeet.telegram_identities t where t.actor_id = a.id);
+  delete from coldfeet.link_challenges where expires_at < now();
+  delete from coldfeet.telegram_selections where expires_at < now();
+  delete from coldfeet.telegram_updates where received_at < now() - interval '2 days';
   delete from coldfeet.sessions where expires_at < now();
   delete from coldfeet.rate_buckets where minute < floor(extract(epoch from now()) / 60) - 60;
   delete from coldfeet.market_cache where expires_at < now();

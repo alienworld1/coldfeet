@@ -3,19 +3,19 @@ import { createHash, randomBytes } from "node:crypto";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { origin } from "./config";
-import { db } from "./db";
+import { db, type Transaction } from "./db";
 import { RequestError } from "./errors";
 import { requireRate, sourceKey } from "./rate-limit";
 import { actors, sessions } from "./schema";
 
 const ninetyDays = 90 * 24 * 60 * 60;
-const hash = (token: string) =>
+export const hashCredential = (token: string) =>
   createHash("sha256").update(token).digest("hex");
 const secureCookie = () => origin().startsWith("https:");
 const cookieName = () =>
   secureCookie() ? "__Host-coldfeet" : "coldfeet-local";
 
-async function readSession() {
+export async function readSession() {
   const cookieStore = await cookies();
   if (cookieStore.size === 0) return null;
   const token = cookieStore.get(cookieName())?.value;
@@ -25,7 +25,7 @@ async function readSession() {
     .from(sessions)
     .where(
       and(
-        eq(sessions.tokenHash, hash(token)),
+        eq(sessions.tokenHash, hashCredential(token)),
         gt(sessions.expiresAt, sql`clock_timestamp()`),
       ),
     );
@@ -36,7 +36,10 @@ export async function actorId() {
   return (await readSession())?.actorId ?? null;
 }
 
-function saveCookie(store: Awaited<ReturnType<typeof cookies>>, token: string) {
+export function saveCookie(
+  store: Awaited<ReturnType<typeof cookies>>,
+  token: string,
+) {
   store.set(cookieName(), token, {
     httpOnly: true,
     secure: secureCookie(),
@@ -51,6 +54,12 @@ export async function refreshSession() {
   if (!existing) return null;
   if (Date.now() - Date.parse(existing.lastUsedAt) >= 86_400_000) {
     const changed = await db().transaction(async (tx) => {
+      const [owner] = await tx
+        .select({ id: actors.id })
+        .from(actors)
+        .where(eq(actors.id, existing.actorId))
+        .for("update");
+      if (!owner) return false;
       const [refreshed] = await tx
         .update(sessions)
         .set({
@@ -86,13 +95,17 @@ export async function ensureSession(request: Request) {
       .insert(actors)
       .values({})
       .returning({ id: actors.id });
-    await tx.insert(sessions).values({
-      actorId: actor.id,
-      tokenHash: hash(token),
-      expiresAt: sql`clock_timestamp() + interval '90 days'`,
-    });
+    await insertSession(tx, actor.id, token);
   });
   saveCookie(await cookies(), token);
+}
+
+export function insertSession(tx: Transaction, actorId: string, token: string) {
+  return tx.insert(sessions).values({
+    actorId,
+    tokenHash: hashCredential(token),
+    expiresAt: sql`clock_timestamp() + interval '90 days'`,
+  });
 }
 
 export async function requireActor() {

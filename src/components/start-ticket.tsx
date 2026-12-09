@@ -20,10 +20,20 @@ import { HoldButton } from "./hold-button";
 import { ClientError, responseJson } from "./http-client";
 
 type SearchChoice = SearchAsset & { offer: string };
+type Mode = { kind: "personal" | "create" } | { kind: "join"; shareId: string };
 type SearchState = { query: string; assets?: SearchChoice[]; error?: string };
 
-export function StartTicket() {
-  const [query, setQuery] = useState("");
+export function StartTicket({
+  shared = false,
+  initialToken = "",
+  initialDuration = 900,
+}: {
+  shared?: boolean;
+  initialToken?: string;
+  initialDuration?: Duration;
+}) {
+  const [query, setQuery] = useState(initialToken);
+  const autoSelect = useRef(Boolean(initialToken));
   const [search, setSearch] = useState<SearchState>({ query: "" });
   const [retry, setRetry] = useState(0);
   const [selected, setSelected] = useState<SearchChoice | null>(null);
@@ -45,8 +55,18 @@ export function StartTicket() {
             signal: abort.signal,
           }),
         );
-        if (!abort.signal.aborted)
-          setSearch({ query: term, assets: result.assets });
+        if (abort.signal.aborted) return;
+        setSearch({ query: term, assets: result.assets });
+        if (autoSelect.current && term === initialToken) {
+          const exact = result.assets.find(
+            (asset) => asset.mint === initialToken,
+          );
+          if (exact) {
+            autoSelect.current = false;
+            setSelected(exact);
+            setChoosing(false);
+          }
+        }
       } catch (error) {
         if (!abort.signal.aborted)
           setSearch({
@@ -62,7 +82,7 @@ export function StartTicket() {
       window.clearTimeout(timer);
       abort.abort();
     };
-  }, [choosing, retry, term]);
+  }, [choosing, initialToken, retry, term]);
 
   useEffect(() => {
     if (selected && !choosing) heading.current?.focus();
@@ -183,6 +203,8 @@ export function StartTicket() {
       </section>
       {selected && (
         <Compose
+          mode={{ kind: shared ? "create" : "personal" }}
+          initialDuration={initialDuration}
           asset={selected}
           heading={heading}
           reselect={() => {
@@ -196,14 +218,18 @@ export function StartTicket() {
   );
 }
 
-function Compose({
+export function Compose({
   asset,
   heading,
   reselect,
+  mode,
+  initialDuration,
 }: {
-  asset: SearchChoice;
-  heading: React.RefObject<HTMLHeadingElement | null>;
-  reselect: () => void;
+  asset: SearchAsset & { offer?: string };
+  heading?: React.RefObject<HTMLHeadingElement | null>;
+  reselect?: () => void;
+  mode: Mode;
+  initialDuration: Duration;
 }) {
   const router = useRouter();
   const [side, setSide] = useState<Side>("buy");
@@ -213,8 +239,9 @@ function Compose({
   const [monitoredAddress, setMonitoredAddress] = useState("");
   const walletInput = useRef<HTMLInputElement>(null);
   const [walletError, setWalletError] = useState(false);
-  const [duration, setDuration] = useState<Duration>(900);
+  const [duration, setDuration] = useState<Duration>(initialDuration);
   const [busy, setBusy] = useState(false);
+  const [shareReason, setShareReason] = useState(false);
   const [error, setError] = useState<{
     message: string;
     reselect: boolean;
@@ -226,6 +253,8 @@ function Compose({
   const request = useRef<{ input: string; key: string } | null>(null);
   const inFlight = useRef(false);
   const reason = chosen[side];
+  const shared = mode.kind !== "personal";
+  const joining = mode.kind === "join";
 
   async function freeze(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -246,13 +275,17 @@ function Compose({
     setBusy(true);
     setError(null);
     const details = {
-      offer: asset.offer,
       side,
       reason,
       note,
       amount: amount.trim() || null,
       monitoredAddress: monitoredAddress.trim() || null,
-      duration,
+      ...(shared && { shareReason }),
+      ...(!joining && {
+        offer: asset.offer,
+        duration,
+        ...(shared && { icebox: true }),
+      }),
     };
     const input = JSON.stringify(details);
     if (request.current?.input !== input)
@@ -264,12 +297,17 @@ function Compose({
       });
       if (!session.ok) await responseJson(session);
       const ticket = await responseJson<{ id: string }>(
-        await fetch("/api/cooldowns", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...details, key: request.current.key }),
-          signal: AbortSignal.timeout(15_000),
-        }),
+        await fetch(
+          joining ? `/api/iceboxes/${mode.shareId}/join` : "/api/cooldowns",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(
+              joining ? details : { ...details, key: request.current.key },
+            ),
+            signal: AbortSignal.timeout(15_000),
+          },
+        ),
       );
       router.push(`/tickets/${ticket.id}`);
     } catch (err) {
@@ -277,7 +315,7 @@ function Compose({
         message:
           err instanceof ClientError
             ? err.message
-            : "Couldn't confirm the Freeze. Your details are still here. Try again.",
+            : "Couldn't confirm your ticket. Your details are still here. Try again.",
         reselect: err instanceof ClientError && err.code === "RESELECT_POOL",
       });
       inFlight.current = false;
@@ -331,23 +369,43 @@ function Compose({
             ))}
           </div>
         </fieldset>
-        <fieldset disabled={busy}>
-          <legend className="label">Cooldown</legend>
-          <div className="grid grid-cols-2 gap-2 min-[400px]:grid-cols-4">
-            {durations.map((option) => (
-              <label className="choice" key={option}>
-                <input
-                  type="radio"
-                  name="duration"
-                  value={option}
-                  checked={duration === option}
-                  onChange={() => setDuration(option)}
-                />
-                {durationLabels[option]}
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        {!joining && (
+          <fieldset disabled={busy}>
+            <legend className="label">Cooldown</legend>
+            <div className="grid grid-cols-2 gap-2 min-[400px]:grid-cols-4">
+              {durations.map((option) => (
+                <label className="choice" key={option}>
+                  <input
+                    type="radio"
+                    name="duration"
+                    value={option}
+                    checked={duration === option}
+                    onChange={() => setDuration(option)}
+                  />
+                  {durationLabels[option]}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
+        {shared && (
+          <fieldset disabled={busy}>
+            <legend className="label">Group sharing</legend>
+            <label className="choice">
+              <input
+                type="checkbox"
+                checked={shareReason}
+                aria-describedby="reason-sharing-help"
+                onChange={(event) => setShareReason(event.target.checked)}
+              />
+              Include my reason in the group summary
+            </label>
+            <p id="reason-sharing-help" className="micro mt-2">
+              Reasons appear together at expiry if enough people opt in. You can
+              withdraw later. People may already have seen the summary.
+            </p>
+          </fieldset>
+        )}
         <details ref={context} className="context">
           <summary>
             <ChevronDown size={15} aria-hidden="true" /> Private context
@@ -434,10 +492,15 @@ function Compose({
             submit={() => form.current?.requestSubmit()}
           />
           <p id="hold-instructions" className="micro">
-            Hold for one second or use Freeze ticket.
+            Hold for one second or use{" "}
+            {joining ? "Join Icebox" : "Freeze ticket"}.
           </p>
           <button type="submit" className="text-action" disabled={busy}>
-            {busy ? "Putting it on ice…" : "Freeze ticket"}
+            {busy
+              ? "Putting it on ice…"
+              : joining
+                ? "Join Icebox"
+                : "Freeze ticket"}
           </button>
           <p role="status" className="sr-only">
             {busy ? "Putting it on ice…" : ""}
@@ -445,7 +508,7 @@ function Compose({
           {error && (
             <div className="notice" role="alert">
               <p>{error.message}</p>
-              {error.reselect && (
+              {error.reselect && reselect && (
                 <button
                   type="button"
                   className="text-action"
@@ -466,7 +529,9 @@ function Compose({
         amount={validIntendedAmount(amount.trim()) ? amount.trim() : null}
         state="draft"
       >
-        <p className="label">Reference price</p>
+        <p className="label">
+          {joining ? "Shared starting price" : "Reference price"}
+        </p>
         <p className="reading">{money(asset.preview.price)}</p>
         {(asset.change1h ?? asset.change24h) !== undefined && (
           <p className="time-detail flex flex-wrap gap-3">

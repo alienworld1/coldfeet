@@ -12,7 +12,23 @@ export function TicketResult({
   refresh,
   refreshing,
 }: {
-  ticket: Extract<TicketView, { state: "opened" }>;
+  ticket: Pick<
+    Extract<TicketView, { state: "opened" }>,
+    | "chart"
+    | "serverNow"
+    | "deadline"
+    | "start"
+    | "result"
+    | "startsAt"
+    | "endedEarlyAt"
+    | "mint"
+    | "pool"
+    | "poolSide"
+    | "name"
+    | "symbol"
+    | "venue"
+    | "poolCreatedAt"
+  >;
   refresh: () => void;
   refreshing: boolean;
 }) {

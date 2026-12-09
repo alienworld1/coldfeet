@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   foreignKey,
   index,
@@ -19,6 +20,7 @@ import {
   reflectionChoices,
   reportChoices,
   sides,
+  type Asset,
   type CandleSeries,
   type Duration,
   type SearchAsset,
@@ -29,6 +31,8 @@ import {
   type EvidenceCorrection,
   type EvidenceScan,
 } from "@/lib/wallet-evidence";
+import type { ReasonCount } from "@/lib/iceboxes";
+import type { TelegramWork } from "./telegram-input";
 import type { WalletScanProgress } from "./wallet-scan";
 
 export const app = pgSchema("coldfeet");
@@ -118,6 +122,7 @@ export const participations = app.table(
     amount: numeric(),
     monitoredAddress: text("monitored_address"),
     endedEarlyAt: time("ended_early_at"),
+    shareReason: boolean("share_reason").notNull().default(false),
   },
   (t) => [
     unique().on(t.cooldownId, t.actorId),
@@ -352,3 +357,153 @@ export const marketCache = app.table("market_cache", {
   assets: jsonb().$type<SearchAsset[]>().notNull(),
   expiresAt: time("expires_at").notNull(),
 });
+
+export const iceboxes = app.table(
+  "iceboxes",
+  {
+    cooldownId: uuid("cooldown_id")
+      .primaryKey()
+      .references(() => cooldowns.id, { onDelete: "cascade" }),
+    shareId: uuid("share_id").notNull().unique().defaultRandom(),
+    creatorId: uuid("creator_id").references(() => actors.id, {
+      onDelete: "set null",
+    }),
+    creationKey: uuid("creation_key").notNull(),
+    reasonSummary: jsonb("reason_summary").$type<ReasonCount[]>(),
+  },
+  (t) => [unique().on(t.creatorId, t.creationKey)],
+);
+
+export const iceboxDepartures = app.table(
+  "icebox_departures",
+  {
+    cooldownId: uuid("cooldown_id")
+      .notNull()
+      .references(() => iceboxes.cooldownId, { onDelete: "cascade" }),
+    actorId: uuid("actor_id")
+      .notNull()
+      .references(() => actors.id, { onDelete: "cascade" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.cooldownId, t.actorId] }),
+    index().on(t.actorId),
+  ],
+);
+
+export const telegramIdentities = app.table("telegram_identities", {
+  telegramUserId: text("telegram_user_id").primaryKey(),
+  actorId: uuid("actor_id")
+    .notNull()
+    .unique()
+    .references(() => actors.id, { onDelete: "cascade" }),
+});
+
+export const linkPurpose = app.enum("link_purpose", ["connect", "access"]);
+export const linkChallenges = app.table(
+  "link_challenges",
+  {
+    secretHash: text("secret_hash").primaryKey(),
+    id: uuid().notNull().unique().defaultRandom(),
+    purpose: linkPurpose().notNull(),
+    actorId: uuid("actor_id")
+      .notNull()
+      .references(() => actors.id, { onDelete: "cascade" }),
+    sessionHash: text("session_hash").references(() => sessions.tokenHash, {
+      onDelete: "cascade",
+    }),
+    telegramUserId: text("telegram_user_id"),
+    expiresAt: time("expires_at").notNull(),
+    confirmedAt: time("confirmed_at"),
+    consumedAt: time("consumed_at"),
+    destination: text(),
+  },
+  (t) => [
+    index().on(t.expiresAt),
+    index().on(t.sessionHash),
+    index().on(t.actorId),
+    check(
+      "link_purpose_scope",
+      sql`(${t.purpose} = 'connect' and ${t.sessionHash} is not null)
+      or (${t.purpose} = 'access' and ${t.sessionHash} is null and ${t.telegramUserId} is not null)`,
+    ),
+  ],
+);
+
+export const telegramUpdates = app.table(
+  "telegram_updates",
+  {
+    id: text().primaryKey(),
+    operationKey: uuid("operation_key").notNull().unique().defaultRandom(),
+    callbackId: text("callback_id").unique(),
+    payload: jsonb().$type<TelegramWork>(),
+    receivedAt: time("received_at").notNull().defaultNow(),
+    runAt: time("run_at").notNull().defaultNow(),
+    state: jobState().notNull().default("pending"),
+    leaseToken: uuid("lease_token"),
+    leaseUntil: time("lease_until"),
+    attempts: integer().notNull().default(0),
+  },
+  (t) => [
+    index().on(t.receivedAt),
+    index("telegram_updates_pending")
+      .on(t.runAt)
+      .where(sql`${t.state} = 'pending'`),
+    index("telegram_updates_leased")
+      .on(t.leaseUntil)
+      .where(sql`${t.state} = 'leased'`),
+  ],
+);
+
+export const telegramSelections = app.table(
+  "telegram_selections",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    updateId: text("update_id")
+      .notNull()
+      .unique()
+      .references(() => telegramUpdates.id, { onDelete: "cascade" }),
+    chatId: text("chat_id").notNull(),
+    senderId: text("sender_id").notNull(),
+    options: jsonb().$type<Asset[]>().notNull(),
+    duration: integer().$type<Duration>().notNull(),
+    selectedIndex: integer("selected_index"),
+    choiceKey: uuid("choice_key"),
+    chosenAt: time("chosen_at"),
+    expiresAt: time("expires_at").notNull(),
+  },
+  (t) => [index().on(t.expiresAt)],
+);
+
+export const cardState = app.enum("card_state", [
+  "unsent",
+  "sending",
+  "sent",
+  "unavailable",
+  "uncertain",
+]);
+export const telegramCards = app.table(
+  "telegram_cards",
+  {
+    cooldownId: uuid("cooldown_id")
+      .primaryKey()
+      .references(() => iceboxes.cooldownId, { onDelete: "cascade" }),
+    chatId: text("chat_id").notNull(),
+    threadId: integer("thread_id"),
+    messageId: integer("message_id"),
+    state: cardState().notNull().default("unsent"),
+    desiredVersion: integer("desired_version").notNull().default(1),
+    renderedVersion: integer("rendered_version").notNull().default(0),
+    finalized: boolean().notNull().default(false),
+    runAt: time("run_at").notNull().defaultNow(),
+    leaseToken: uuid("lease_token"),
+    leaseUntil: time("lease_until"),
+    attempts: integer().notNull().default(0),
+  },
+  (t) => [
+    index("telegram_cards_due")
+      .on(t.runAt)
+      .where(
+        sql`${t.state} in ('unsent', 'sending', 'sent') and ${t.desiredVersion} > ${t.renderedVersion}`,
+      ),
+  ],
+);

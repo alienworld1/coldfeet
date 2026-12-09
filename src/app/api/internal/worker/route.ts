@@ -3,6 +3,7 @@ import { workerSecret } from "@/server/config";
 import { runChartWorker } from "@/server/chart-worker";
 import { runExpiryWorker } from "@/server/expiry-worker";
 import { runWalletWorker } from "@/server/wallet-worker";
+import { runTelegramWorker } from "@/server/telegram-worker";
 import { handle, json } from "@/server/http";
 
 export const runtime = "nodejs";
@@ -25,6 +26,7 @@ export function POST(request: Request) {
     const expiry = await runExpiryWorker();
     const chart = await runChartWorker();
     const wallet = await runWalletWorker(startedAt + 17_000);
-    return json({ ...expiry, chart, wallet });
+    const telegram = await runTelegramWorker();
+    return json({ ...expiry, chart, wallet, telegram });
   });
 }

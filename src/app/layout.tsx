@@ -6,7 +6,7 @@ import "@fontsource-variable/space-grotesk/wght.css";
 import "@fontsource/ibm-plex-mono/latin-400.css";
 import "@fontsource/ibm-plex-mono/latin-600.css";
 import { Mascot } from "@/components/mascot";
-import { ThemeControl } from "@/components/theme-control";
+import { SiteNav } from "@/components/site-nav";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -43,12 +43,7 @@ export default async function RootLayout({
             >
               <Mascot small className="size-9" /> coldfeet
             </Link>
-            <div className="flex items-center gap-3 sm:gap-5">
-              <Link className="text-action" href="/record" prefetch={false}>
-                My Record
-              </Link>
-              <ThemeControl />
-            </div>
+            <SiteNav />
           </div>
         </header>
         {children}

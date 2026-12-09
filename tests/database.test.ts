@@ -2,7 +2,8 @@ import { migrate } from "drizzle-orm/postgres-js/migrator";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import postgres from "postgres";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { GrammyError } from "grammy";
 import { db } from "@/server/db";
 import { actors } from "@/server/schema";
 import {
@@ -21,16 +22,49 @@ import {
   finishExpiry,
   runExpiryWorker,
 } from "@/server/expiry-worker";
-import { MarketError, samplePools } from "@/server/coingecko";
+import { MarketError, samplePools, searchAssets } from "@/server/coingecko";
 import { address, parsePools, WRAPPED_SOL } from "@/server/market-facts";
 import { claimWallet, finishWallet } from "@/server/wallet-worker";
 import { emptyWalletScan } from "@/server/wallet-scan";
 import historical from "./fixtures/solana-swaps.json";
 import type { Asset, MarketAttempt } from "@/lib/tickets";
 
+import {
+  createGroupIcebox,
+  getIcebox,
+  joinIcebox,
+} from "@/server/icebox-service";
+import { POST as telegramWebhook } from "@/app/api/telegram/webhook/route";
+import { telegramBot } from "@/server/telegram-bot";
+import { claimTelegramCards, deliverCard } from "@/server/telegram-cards";
+import {
+  accessOptions,
+  confirmConnect,
+  finalizeLink,
+  issueAccess,
+  issueConnect,
+  presentConnect,
+  telegramActor,
+} from "@/server/telegram-identity";
+import { hashCredential, insertSession, readSession } from "@/server/session";
+import { runTelegramWorker } from "@/server/telegram-worker";
+
+const browserCookies = vi.hoisted(() => new Map<string, string>());
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    get size() {
+      return browserCookies.size;
+    },
+    get: (name: string) => ({ value: browserCookies.get(name) }),
+    set: (name: string, value: string) => {
+      browserCookies.set(name, value);
+    },
+  }),
+}));
+
 vi.mock("@/server/coingecko", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/server/coingecko")>();
-  return { ...real, samplePools: vi.fn() };
+  return { ...real, samplePools: vi.fn(), searchAssets: vi.fn() };
 });
 
 const testUrl = process.env.TEST_DATABASE_URL;
@@ -112,7 +146,7 @@ describe.skipIf(!testUrl)("isolated PostgreSQL ticket lifecycle", () => {
       migrationsFolder: "drizzle",
       migrationsSchema: "drizzle",
     });
-    await testSql`truncate coldfeet.actors, coldfeet.cooldowns, coldfeet.rate_buckets cascade`;
+    await testSql`truncate coldfeet.actors, coldfeet.cooldowns, coldfeet.rate_buckets, coldfeet.telegram_updates cascade`;
     const [first, second] = await db()
       .insert(actors)
       .values([{}, {}])
@@ -595,6 +629,560 @@ describe.skipIf(!testUrl)("isolated PostgreSQL ticket lifecycle", () => {
     expect(
       await testSql`select sequence from coldfeet.evidence_checks where participation_id = ${id}`,
     ).toHaveLength(0);
+  });
+
+  async function freshActor() {
+    const [actor] = await db().insert(actors).values({}).returning();
+    return actor.id;
+  }
+
+  async function sharedWindow(actor: string, consent = false) {
+    vi.mocked(samplePools).mockResolvedValue(sample());
+    const input = { ...payload(), icebox: true as const, shareReason: consent };
+    const frozen = await freezeTicket(actor, input);
+    expect(await freezeTicket(actor, input)).toEqual(frozen);
+    if (!("shareId" in frozen) || !frozen.shareId)
+      throw new Error("No share ID");
+    return { ticket: frozen.id, shareId: frozen.shareId };
+  }
+
+  const privateJoin = {
+    side: "sell" as const,
+    reason: "It's tanking.",
+    shareReason: true,
+    note: "Personal Icebox note",
+    amount: "222.11",
+    monitoredAddress: address.parse(WRAPPED_SOL),
+  };
+
+  it("locks a shared join through the database deadline and keeps late joins private", async () => {
+    const creator = await freshActor();
+    const late = await freshActor();
+    const { shareId, ticket } = await sharedWindow(creator);
+    const [first, second] = await Promise.all([
+      joinIcebox(late, shareId, privateJoin),
+      joinIcebox(late, shareId, privateJoin),
+    ]);
+    expect(first).toEqual(second);
+    const personal = await getTicket(late, first.id);
+    const window = await getIcebox(shareId);
+    expect(window?.participantCount).toBe(2);
+    expect(personal?.deadline).toBe(window?.deadline);
+    expect(Date.parse(personal?.icebox?.joinedAt ?? "")).toBeGreaterThan(
+      Date.parse(window?.startsAt ?? ""),
+    );
+    expect(await getTicket(creator, first.id)).toBeNull();
+    expect(await getTicket(late, ticket)).toBeNull();
+    const publicData = JSON.stringify(window);
+    for (const value of [
+      privateJoin.note,
+      privateJoin.amount,
+      first.id,
+      ticket,
+      late,
+      privateJoin.reason,
+    ]) {
+      expect(publicData).not.toContain(value);
+    }
+    const [{ cooldown_id: id }] =
+      await testSql`select cooldown_id from coldfeet.iceboxes where share_id = ${shareId}`;
+    const jobs =
+      await testSql`select kind::text from coldfeet.jobs where cooldown_id = ${id} order by kind`;
+    expect(jobs.map(({ kind }) => kind)).toEqual(["chart", "expiry"]);
+    const wallet =
+      await testSql`select run_at from coldfeet.wallet_jobs where participation_id = ${first.id} order by sequence`;
+    expect(wallet).toHaveLength(3);
+    const old = await updateTicket(late, first.id, { action: "endEarly" });
+    expect(old.endedEarlyAt).toBeTruthy();
+    expect((await getTicket(creator, ticket))?.state).toBe("active");
+    expect(await joinIcebox(late, shareId, privateJoin)).toEqual(first);
+
+    const expired = await freshActor();
+    let unblock: () => void = () => {};
+    let locked: () => void = () => {};
+    const hold = new Promise<void>((resolve) => {
+      unblock = resolve;
+    });
+    const ready = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const blocker = testSql.begin(async (tx) => {
+      await tx`select 1 from coldfeet.iceboxes where share_id = ${shareId} for no key update`;
+      locked();
+      await hold;
+      await tx`update coldfeet.cooldowns set starts_at = now() - interval '301 seconds',
+        deadline = now() - interval '1 second' where id = ${id}`;
+    });
+    await ready;
+    const rejected = expect(
+      joinIcebox(expired, shareId, privateJoin),
+    ).rejects.toMatchObject({ code: "WINDOW_EXPIRED" });
+    let waiting = false;
+    try {
+      for (let i = 0; i < 50 && !waiting; i++) {
+        const [state] = await testSql`select exists (
+          select 1 from pg_stat_activity where datname = current_database()
+          and wait_event_type = 'Lock' and query ilike '%iceboxes%for no key update%'
+        ) as waiting`;
+        waiting = state.waiting;
+        if (!waiting) await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    } finally {
+      unblock();
+      await blocker;
+    }
+    expect(waiting).toBe(true);
+    await rejected;
+    expect(await joinIcebox(late, shareId, privateJoin)).toEqual(first);
+    await deleteTicket(creator, ticket);
+    expect(await getTicket(late, first.id)).not.toBeNull();
+    expect(await getIcebox(shareId)).toMatchObject({ participantCount: 2 });
+    expect(
+      await testSql`select kind from coldfeet.jobs where cooldown_id = ${id}`,
+    ).toHaveLength(2);
+  });
+
+  it("settles one shared window, releases reasons once, then withdraws the full summary", async () => {
+    const creator = await freshActor();
+    const { shareId, ticket } = await sharedWindow(creator, true);
+    const ids = [creator];
+    for (let i = 0; i < 5; i++) {
+      const actor = await freshActor();
+      ids.push(actor);
+      await joinIcebox(
+        actor,
+        shareId,
+        i < 2
+          ? {
+              side: "buy",
+              reason: "It's pumping.",
+              note: "",
+              shareReason: true,
+            }
+          : { ...privateJoin, monitoredAddress: null },
+      );
+    }
+    expect(await getIcebox(shareId)).toMatchObject({
+      participantCount: 6,
+      reasonSummary: null,
+      result: null,
+    });
+    const id = await backdate(ticket);
+    const jobs = await claimExpiry();
+    const job = jobs.find((candidate) => candidate.cooldown_id === id);
+    if (!job) throw new Error("Missing group expiry job");
+    const outcome = { observation: expiry(), code: null, retryable: false };
+    expect(await finishExpiry(job, outcome)).toBe(true);
+    expect(await finishExpiry(job, outcome)).toBe(false);
+    expect(await getIcebox(shareId)).toMatchObject({
+      participantCount: 6,
+      reasonSummary: expect.arrayContaining([
+        { reason: "It's pumping.", count: 3 },
+        { reason: "It's tanking.", count: 3 },
+      ]),
+      result: { timing: "on_time", change: "5" },
+    });
+    expect((await getTicket(creator, ticket))?.state).toBe("ready");
+    expect(await thawTicket(creator, ticket, "skip")).toMatchObject({
+      state: "opened",
+      result: { change: "5" },
+    });
+    await updateTicket(creator, ticket, { action: "withdrawReason" });
+    expect(await getIcebox(shareId)).toMatchObject({
+      participantCount: 6,
+      reasonSummary: null,
+    });
+    expect(
+      await testSql`select * from coldfeet.resolutions where cooldown_id = ${id}`,
+    ).toHaveLength(1);
+  });
+
+  async function browserFor(actor: string) {
+    const token = randomBytes(32).toString("base64url");
+    await db().transaction((tx) => insertSession(tx, actor, token));
+    browserCookies.set("coldfeet-local", token);
+    const session = await readSession();
+    if (!session) throw new Error("Missing browser session");
+    return session;
+  }
+
+  function telegramFixture() {
+    vi.stubEnv("APP_ORIGIN", "http://localhost:3000");
+    vi.stubEnv(
+      "TELEGRAM_BOT_TOKEN",
+      "123456:TestOnly_NotARealTelegramToken_0000",
+    );
+    vi.stubEnv("TELEGRAM_BOT_USERNAME", "ColdFeetFixtureBot");
+    vi.stubEnv("TELEGRAM_WEBHOOK_SECRET", "a".repeat(64));
+    const bot = telegramBot();
+    if (!bot) throw new Error("Missing test bot");
+    return bot.api;
+  }
+
+  it("binds browser linking to the original session and confirmed DM sender, then rotates once", async () => {
+    telegramFixture();
+    const guest = await freshActor();
+    const browser = await browserFor(guest);
+    const challenge = await issueConnect(browser);
+    const hash = hashCredential(challenge.secret);
+    const telegram = "77000001";
+    await expect(
+      finalizeLink("connect", challenge.secret, browser, "link"),
+    ).rejects.toMatchObject({ code: "BOT_CONFIRMATION_REQUIRED" });
+    const id = await presentConnect(hash, telegram);
+    if (!id) throw new Error("Missing Telegram challenge");
+    expect(await presentConnect(hash, "77000002")).toBeNull();
+    expect(await confirmConnect(id, "77000002")).toBe(false);
+    expect(await confirmConnect(id, telegram)).toBe(true);
+    const unrelated = await browserFor(await freshActor());
+    await expect(
+      finalizeLink("connect", challenge.secret, unrelated, "link"),
+    ).rejects.toMatchObject({ code: "LINK_INVALID" });
+    expect(
+      await finalizeLink("connect", challenge.secret, browser, "link"),
+    ).toEqual({ destination: "/record" });
+    expect(await telegramActor(telegram)).toBe(guest);
+    expect((await readSession())?.tokenHash).not.toBe(browser.tokenHash);
+    expect(
+      await testSql`select 1 from coldfeet.sessions where token_hash = ${browser.tokenHash}`,
+    ).toHaveLength(0);
+    await expect(
+      finalizeLink("connect", challenge.secret, browser, "link"),
+    ).rejects.toMatchObject({ code: "LINK_INVALID" });
+  });
+
+  it("requires an explicit account choice and preserves both histories through an authenticated merge", async () => {
+    telegramFixture();
+    const telegramUser = "77000003";
+    const actor = await telegramActor(telegramUser);
+    const guest = await freshActor();
+    const browser = await browserFor(guest);
+    const { shareId, ticket } = await sharedWindow(guest);
+    const onTelegram = await joinIcebox(actor, shareId, privateJoin);
+    vi.mocked(samplePools).mockResolvedValue(sample());
+    const personal = await freezeTicket(actor, payload());
+    const secret = new URL(
+      await issueAccess(telegramUser, "/record"),
+    ).hash.slice(1);
+    expect(await accessOptions(secret, browser)).toEqual({
+      unrelated: true,
+      canLink: true,
+    });
+    await expect(
+      finalizeLink("access", secret, browser, "open"),
+    ).rejects.toMatchObject({ code: "CHOOSE_ACCOUNT" });
+    await expect(
+      finalizeLink("access", secret, browser, "link"),
+    ).rejects.toMatchObject({ code: "ICEBOX_CONFLICT" });
+    expect(await getTicket(guest, ticket)).not.toBeNull();
+    expect(await getTicket(actor, onTelegram.id)).not.toBeNull();
+    await deleteTicket(actor, onTelegram.id);
+    expect(await finalizeLink("access", secret, browser, "link")).toEqual({
+      destination: "/record",
+    });
+    expect((await readSession())?.actorId).toBe(actor);
+    expect(await getTicket(actor, ticket)).not.toBeNull();
+    expect(await getTicket(actor, personal.id)).not.toBeNull();
+    expect(await getTicket(guest, ticket)).toBeNull();
+    await expect(
+      finalizeLink("access", secret, null, "open"),
+    ).rejects.toMatchObject({ code: "LINK_INVALID" });
+    const expired = new URL(
+      await issueAccess(telegramUser, "/record"),
+    ).hash.slice(1);
+    await testSql`update coldfeet.link_challenges set expires_at = now() - interval '1 second' where secret_hash = ${hashCredential(expired)}`;
+    await expect(accessOptions(expired, null)).rejects.toMatchObject({
+      code: "LINK_INVALID",
+    });
+  });
+
+  it("authenticates webhook work, deduplicates replay, and limits a DM credential to private chat", async () => {
+    const api = telegramFixture();
+    const send = vi.spyOn(api, "sendMessage").mockResolvedValue({
+      message_id: 42,
+      date: 1000,
+      chat: { id: -42, type: "group", title: "Icebox fixture" },
+      text: "Icebox",
+    });
+    vi.mocked(searchAssets).mockResolvedValue([
+      { ...asset, preview: expiry() },
+    ]);
+    vi.mocked(samplePools).mockResolvedValue(sample());
+    const sender = { id: 77000004, first_name: "Test member", is_bot: false };
+    const group = { id: -42, type: "group", title: "Icebox fixture" };
+    const dm = { id: sender.id, type: "private", first_name: "Test member" };
+    const post = (body: unknown, secret = "a".repeat(64)) =>
+      telegramWebhook(
+        new Request("http://localhost:3000/api/telegram/webhook", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-telegram-bot-api-secret-token": secret,
+          },
+          body: JSON.stringify(body),
+        }),
+      );
+    const command = (
+      id: number,
+      chat: typeof group | typeof dm,
+      text: string,
+    ) => ({
+      update_id: id,
+      message: {
+        message_id: id,
+        date: 1000,
+        chat,
+        from: sender,
+        text,
+        entities: [
+          { type: "bot_command", offset: 0, length: text.split(" ")[0].length },
+        ],
+      },
+    });
+    try {
+      expect((await post(null, "not the secret")).status).toBe(404);
+      expect((await post(command(8001, group, "/cool SOL 5m"))).status).toBe(
+        200,
+      );
+      expect((await post(command(8001, group, "/cool SOL 5m"))).status).toBe(
+        200,
+      );
+      expect(await runTelegramWorker()).toEqual({ updates: 1, cards: 1 });
+      expect(await runTelegramWorker()).toEqual({ updates: 0, cards: 0 });
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send.mock.calls[0]?.[1]).toContain("0 joined");
+      expect(send.mock.calls[0]?.[1]).toContain("CoinGecko API");
+      const markup = send.mock.calls[0]?.[2]?.reply_markup;
+      const [[join, view]] =
+        markup && "inline_keyboard" in markup ? markup.inline_keyboard : [[]];
+      expect(join).toHaveProperty(
+        "callback_data",
+        expect.stringMatching(/^join:/),
+      );
+      expect(view).toHaveProperty(
+        "url",
+        expect.stringMatching(/\/iceboxes\/[\da-f-]+$/),
+      );
+      expect(JSON.stringify([join, view])).not.toContain("/telegram/access");
+      const [card] =
+        await testSql`select cooldown_id from coldfeet.telegram_cards where chat_id = '-42'`;
+      expect(
+        await testSql`select * from coldfeet.telegram_cards where chat_id = '-42'`,
+      ).toHaveLength(1);
+      expect(
+        await testSql`select kind from coldfeet.jobs where cooldown_id = ${card.cooldown_id}`,
+      ).toHaveLength(2);
+      await post(command(8002, group, "/record"));
+      await post(command(8003, dm, "/cool SOL 15m"));
+      expect(await runTelegramWorker()).toEqual({ updates: 1, cards: 0 });
+      expect(send).toHaveBeenCalledTimes(2);
+      const [recipient, , options] = send.mock.calls[1];
+      expect(recipient).toBe(String(sender.id));
+      expect(options?.protect_content).toBe(true);
+      const keyboard = options?.reply_markup;
+      const button =
+        keyboard && "inline_keyboard" in keyboard
+          ? keyboard.inline_keyboard[0]?.[0]
+          : undefined;
+      expect(button).toHaveProperty(
+        "url",
+        expect.stringMatching(/\/telegram\/access#[\w-]{43}$/),
+      );
+    } finally {
+      send.mockRestore();
+    }
+  });
+
+  it("binds ambiguous token selection to the command sender and chat across callback replays", async () => {
+    const api = telegramFixture();
+    const chat = {
+      id: -46,
+      type: "group" as const,
+      title: "Selection fixture",
+    };
+    const sender = { id: 77000006, first_name: "Prompt author", is_bot: false };
+    const send = vi.spyOn(api, "sendMessage").mockResolvedValue({
+      message_id: 46,
+      date: 1000,
+      chat,
+      text: "Selection",
+    });
+    const answer = vi.spyOn(api, "answerCallbackQuery").mockResolvedValue(true);
+    vi.mocked(searchAssets).mockResolvedValue([
+      { ...asset, preview: expiry() },
+      { ...asset, name: "Same ticker", mint: quote, preview: expiry() },
+    ]);
+    vi.mocked(samplePools).mockResolvedValue(sample());
+    const post = (body: unknown) =>
+      telegramWebhook(
+        new Request("http://localhost:3000/api/telegram/webhook", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-telegram-bot-api-secret-token": "a".repeat(64),
+          },
+          body: JSON.stringify(body),
+        }),
+      );
+    try {
+      const command = "/cool@ColdFeetFixtureBot";
+      await post({
+        update_id: 8100,
+        message: {
+          message_id: 451,
+          date: 1000,
+          chat,
+          from: sender,
+          text: command + " SOL 5m",
+          entities: [
+            { type: "bot_command", offset: 0, length: command.length },
+          ],
+        },
+      });
+      expect(await runTelegramWorker()).toEqual({ updates: 1, cards: 0 });
+      expect(send).toHaveBeenCalledTimes(1);
+      const markup = send.mock.calls[0]?.[2]?.reply_markup;
+      const button =
+        markup && "inline_keyboard" in markup
+          ? markup.inline_keyboard[0]?.[0]
+          : undefined;
+      if (!button || !("callback_data" in button))
+        throw new Error("Missing token choice");
+      const data = button.callback_data;
+      const callback = (
+        updateId: number,
+        callbackId: string,
+        senderId: number,
+        groupId = chat.id,
+      ) =>
+        post({
+          update_id: updateId,
+          callback_query: {
+            id: callbackId,
+            data,
+            chat_instance: "fixture",
+            from: { ...sender, id: senderId },
+            message: {
+              message_id: 46,
+              date: 1000,
+              chat: { ...chat, id: groupId },
+              from: { id: 123456, first_name: "ColdFeet", is_bot: true },
+            },
+          },
+        });
+      await callback(8101, "wrong-user", sender.id + 1);
+      await callback(8102, "wrong-chat", sender.id, chat.id - 1);
+      expect(await runTelegramWorker()).toEqual({ updates: 2, cards: 0 });
+      expect(
+        await testSql`select * from coldfeet.telegram_cards where chat_id = '-46'`,
+      ).toHaveLength(0);
+      await callback(8103, "select-once", sender.id);
+      await callback(8104, "select-once", sender.id);
+      expect(await runTelegramWorker()).toEqual({ updates: 1, cards: 1 });
+      await callback(8105, "click-again", sender.id);
+      expect(await runTelegramWorker()).toEqual({ updates: 1, cards: 0 });
+      expect(answer).toHaveBeenCalledTimes(5);
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(
+        await testSql`select * from coldfeet.telegram_cards where chat_id = '-46'`,
+      ).toHaveLength(1);
+    } finally {
+      answer.mockRestore();
+      send.mockRestore();
+    }
+  });
+
+  it("recovers the outbox without repeating an interrupted initial group send", async () => {
+    const api = telegramFixture();
+    vi.mocked(samplePools).mockResolvedValue(sample());
+    const shared = await createGroupIcebox(
+      await freshActor(),
+      randomUUID(),
+      asset,
+      300,
+      "-47",
+      undefined,
+    );
+    const [leased] = await claimTelegramCards();
+    expect(leased.shareId).toBe(shared.shareId);
+    await testSql`update coldfeet.telegram_cards set lease_until = now() - interval '1 second' where cooldown_id = ${leased.cooldownId}`;
+    expect(await claimTelegramCards()).toEqual([]);
+    const [state] =
+      await testSql`select state::text from coldfeet.telegram_cards where cooldown_id = ${leased.cooldownId}`;
+    expect(state.state).toBe("uncertain");
+    const send = vi.spyOn(api, "sendMessage");
+    try {
+      await deliverCard(api, leased);
+      expect(send).not.toHaveBeenCalled();
+      expect(await getIcebox(shared.shareId)).not.toBeNull();
+    } finally {
+      send.mockRestore();
+    }
+  });
+
+  it("suppresses stale card edits, waits on 429, and keeps the web ticket when a message is missing", async () => {
+    const api = telegramFixture();
+    const edit = vi.spyOn(api, "editMessageText");
+    try {
+      vi.mocked(samplePools).mockResolvedValue(sample());
+      const { shareId } = await createGroupIcebox(
+        await freshActor(),
+        randomUUID(),
+        asset,
+        300,
+        "-43",
+        undefined,
+      );
+      const [card] =
+        await testSql`select cooldown_id from coldfeet.iceboxes where share_id = ${shareId}`;
+      await testSql`update coldfeet.telegram_cards set state = 'sent', message_id = 52,
+        rendered_version = 1, desired_version = 2 where cooldown_id = ${card.cooldown_id}`;
+      const [stale] = await claimTelegramCards();
+      await testSql`update coldfeet.telegram_cards set desired_version = 3 where cooldown_id = ${card.cooldown_id}`;
+      await deliverCard(api, stale);
+      expect(edit).not.toHaveBeenCalled();
+      edit.mockRejectedValueOnce(
+        new GrammyError(
+          "retry",
+          {
+            ok: false,
+            error_code: 429,
+            description: "Too Many Requests",
+            parameters: { retry_after: 30 },
+          },
+          "editMessageText",
+          {},
+        ),
+      );
+      const [flooded] = await claimTelegramCards();
+      await deliverCard(api, flooded);
+      const [wait] =
+        await testSql`select state::text, extract(epoch from run_at - now())::int as wait
+        from coldfeet.telegram_cards where cooldown_id = ${card.cooldown_id}`;
+      expect(wait).toEqual({ state: "sent", wait: 30 });
+      expect(await claimTelegramCards()).toEqual([]);
+      await testSql`update coldfeet.telegram_cards set run_at = now() where cooldown_id = ${card.cooldown_id}`;
+      edit.mockRejectedValueOnce(
+        new GrammyError(
+          "missing",
+          {
+            ok: false,
+            error_code: 400,
+            description: "message to edit not found",
+          },
+          "editMessageText",
+          {},
+        ),
+      );
+      const [gone] = await claimTelegramCards();
+      await deliverCard(api, gone);
+      const [stored] =
+        await testSql`select state::text from coldfeet.telegram_cards where cooldown_id = ${card.cooldown_id}`;
+      expect(stored.state).toBe("unavailable");
+      expect(await getIcebox(shareId)).not.toBeNull();
+    } finally {
+      edit.mockRestore();
+    }
   });
 
   it("keeps summaries over the whole record while paginating newest-first", async () => {

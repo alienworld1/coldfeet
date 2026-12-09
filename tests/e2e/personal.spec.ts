@@ -162,6 +162,7 @@ test("sell ticket keeps its original window after early exit and supports deleti
     await stranger.close();
   }
 
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
   await page.getByRole("link", { name: "My Record" }).click();
   await expect(page.getByRole("heading", { name: "My Record" })).toBeVisible();
   await page.getByText("1 ticket", { exact: true }).click();
@@ -180,7 +181,7 @@ test("sell ticket keeps its original window after early exit and supports deleti
     page.getByRole("heading", { name: "Ticket deleted" }),
   ).toBeFocused();
   expect((await page.request.get(endpoint)).status()).toBe(404);
-  await page.getByRole("link", { name: "My Record" }).last().click();
+  await page.getByRole("main").getByRole("link", { name: "My Record" }).click();
   await expect(
     page.getByText("Your tickets will show up here", { exact: false }),
   ).toBeVisible();

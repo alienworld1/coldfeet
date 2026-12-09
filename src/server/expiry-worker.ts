@@ -4,6 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { MarketAttempt, PoolSide, Timing } from "@/lib/tickets";
 import { MarketError, samplePools } from "./coingecko";
 import { db } from "./db";
+import { settleIcebox } from "./icebox-membership";
 import { expiryFacts, normalizePool } from "./market-facts";
 import { jobs, observations, resolutions } from "./schema";
 
@@ -168,6 +169,7 @@ export async function finishExpiry(job: ExpiryJob, outcome: Outcome) {
       .where(
         and(eq(jobs.cooldownId, job.cooldown_id), eq(jobs.kind, "expiry")),
       );
+    await settleIcebox(tx, job.cooldown_id);
     return { state: "complete", timing };
   });
   if (!result) return false;

@@ -36,7 +36,10 @@ function CandleReading({
 export function Rollercoaster({
   ticket,
 }: {
-  ticket: Extract<TicketView, { state: "opened" }>;
+  ticket: Pick<
+    Extract<TicketView, { state: "opened" }>,
+    "chart" | "serverNow" | "deadline" | "start" | "result" | "startsAt"
+  >;
 }) {
   const { chart } = ticket;
   return (

@@ -102,15 +102,17 @@ export function TicketPaper({
   note,
   amount,
   endedEarly,
+  icebox = false,
   state,
   children,
 }: {
   asset: Asset;
-  side: Side;
+  side?: Side;
   reason?: string;
   note?: string | null;
   amount?: string | null;
   endedEarly?: boolean;
+  icebox?: boolean;
   state: "draft" | "active" | "ready" | "opened" | "reflection" | "ended_early";
   children: ReactNode;
 }) {
@@ -119,24 +121,30 @@ export function TicketPaper({
     : {
         draft: "Draft",
         active: "On ice",
-        ready: "Ready to thaw",
-        opened: "Opened",
+        ready: icebox ? "Settling" : "Ready to thaw",
+        opened: icebox ? "Resolved" : "Opened",
         reflection: "Thawing",
         ended_early: "Ended early",
       }[state];
   return (
     <div className="ticket-wrap" data-ticket={state}>
-      <article className="ticket-paper" aria-label="ColdFeet ticket">
+      <article
+        className="ticket-paper"
+        aria-label={icebox ? "ColdFeet Icebox" : "ColdFeet ticket"}
+      >
         <header className="ticket-top">
           <span className="flex items-center gap-2">
-            <Mascot small className="size-6" /> coldfeet / ticket
+            <Mascot small className="size-6" /> coldfeet /{" "}
+            {icebox ? "Icebox" : "ticket"}
           </span>
           <span className="ticket-stamp">{stamp}</span>
         </header>
         <div className="ticket-intent">
-          <span className="intent-label">
-            {side === "buy" ? "Almost bought" : "Almost sold"}
-          </span>
+          {side && (
+            <span className="intent-label">
+              {side === "buy" ? "Almost bought" : "Almost sold"}
+            </span>
+          )}
           <h2>
             {asset.name} <span>{asset.symbol}</span>
           </h2>

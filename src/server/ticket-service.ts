@@ -11,6 +11,8 @@ import {
   reasons,
   sides,
   validIntendedAmount,
+  type Asset,
+  type Duration,
   type MarketAttempt,
   type Reflection,
   type TicketView,
@@ -20,6 +22,8 @@ import { db, type Transaction } from "./db";
 import { notFound, RequestError } from "./errors";
 import { address, normalizePool, usableStart } from "./market-facts";
 import { scheduleWalletChecks, walletEvidence } from "./wallet-evidence";
+import { lockActor } from "./identity-lock";
+import { deleteIceboxTicket, withdrawReason } from "./icebox-membership";
 import { verifyOffer } from "./offer";
 import { requireRate } from "./rate-limit";
 import {
@@ -27,6 +31,7 @@ import {
   cooldowns,
   decisions,
   freezeRequests,
+  iceboxes,
   jobs,
   observations,
   participations,
@@ -34,26 +39,39 @@ import {
   walletJobs,
 } from "./schema";
 
+const intentionFields = {
+  side: z.enum(sides),
+  amount: z.string().refine(validIntendedAmount).nullish(),
+  monitoredAddress: address.nullish(),
+  reason: z.string().max(60),
+  note: z
+    .string()
+    .trim()
+    .max(500)
+    .refine((value) => !value.includes("\0"))
+    .optional()
+    .default(""),
+};
+const validReason = (input: { side: "buy" | "sell"; reason: string }) =>
+  reasons[input.side].some((reason) => reason === input.reason);
+
 export const freezeInput = z
   .strictObject({
+    ...intentionFields,
     key: z.uuid(),
     offer: z.string().min(44).max(3000),
-    side: z.enum(sides),
     duration: z.literal(durations).optional(),
-    amount: z.string().refine(validIntendedAmount).nullish(),
-    monitoredAddress: address.nullish(),
-    reason: z.string().max(60),
-    note: z
-      .string()
-      .trim()
-      .max(500)
-      .refine((value) => !value.includes("\0"))
-      .optional()
-      .default(""),
+    icebox: z.literal(true).optional(),
+    shareReason: z.boolean().optional(),
   })
-  .refine((input) =>
-    reasons[input.side].some((reason) => reason === input.reason),
-  );
+  .refine(validReason);
+
+export const joinInput = z
+  .strictObject({
+    ...intentionFields,
+    shareReason: z.boolean().optional(),
+  })
+  .refine(validReason);
 
 async function priorFreeze(
   connection: ReturnType<typeof db> | Transaction,
@@ -65,8 +83,14 @@ async function priorFreeze(
     .select({
       id: freezeRequests.participationId,
       hash: freezeRequests.requestHash,
+      shareId: iceboxes.shareId,
     })
     .from(freezeRequests)
+    .innerJoin(
+      participations,
+      eq(participations.id, freezeRequests.participationId),
+    )
+    .leftJoin(iceboxes, eq(iceboxes.cooldownId, participations.cooldownId))
     .where(and(eq(freezeRequests.actorId, actor), eq(freezeRequests.key, key)));
   if (prior && prior.hash !== hash) {
     throw new RequestError(
@@ -75,7 +99,9 @@ async function priorFreeze(
       "This draft already has a ticket. Open it from home.",
     );
   }
-  return prior ? { id: prior.id } : null;
+  return prior
+    ? { id: prior.id, ...(prior.shareId && { shareId: prior.shareId }) }
+    : null;
 }
 
 const unavailableStart = () =>
@@ -108,6 +134,10 @@ export async function freezeTicket(
     ...(duration !== FIVE_MINUTES && { duration }),
     ...(amount && { amount }),
     ...(monitoredAddress && { monitoredAddress }),
+    ...(input.icebox && {
+      icebox: true,
+      shareReason: input.shareReason === true,
+    }),
   };
   const requestHash = createHash("sha256")
     .update(JSON.stringify(details))
@@ -117,6 +147,44 @@ export async function freezeTicket(
 
   await requireRate("freeze", actor, 5);
   const asset = verifyOffer(offer);
+  const start = await sampleStart(asset);
+  return db().transaction(async (tx) => {
+    await lockActor(tx, actor);
+    await tx.execute(sql`select pg_advisory_xact_lock(236821, 1)`);
+    const duplicate = await priorFreeze(tx, actor, key, requestHash);
+    if (duplicate) return duplicate;
+    const window = await createWindow(tx, actor, asset, start, duration);
+    let shareId: string | undefined;
+    if (input.icebox) {
+      const [shared] = await tx
+        .insert(iceboxes)
+        .values({
+          cooldownId: window.id,
+          creatorId: actor,
+          creationKey: key,
+        })
+        .returning({ shareId: iceboxes.shareId });
+      shareId = shared.shareId;
+    }
+    const participation = await insertParticipation(
+      tx,
+      window.id,
+      actor,
+      window.startsAt,
+      window.deadline,
+      { ...input, shareReason: Boolean(input.icebox && input.shareReason) },
+    );
+    await tx.insert(freezeRequests).values({
+      actorId: actor,
+      key,
+      requestHash,
+      participationId: participation.id,
+    });
+    return { ...participation, ...(shareId && { shareId }) };
+  });
+}
+
+export async function sampleStart(asset: Asset) {
   let sample: Awaited<ReturnType<typeof samplePools>>;
   try {
     sample = await samplePools([asset.pool], false);
@@ -134,22 +202,27 @@ export async function freezeTicket(
   const start = pool && normalizePool(pool, asset, sample.fetch);
   if (!start) throw unavailableStart();
 
-  return db().transaction(async (tx) => {
-    // Serialize admission before counting unresolved windows or checking idempotency.
-    await tx.execute(sql`select pg_advisory_xact_lock(236821, 1)`);
-    const duplicate = await priorFreeze(tx, actor, key, requestHash);
-    if (duplicate) return duplicate;
-    const [clock] = await tx.execute<{ now: string }>(
-      sql`select clock_timestamp()::text as now`,
-    );
-    const now = Date.parse(clock.now);
-    if (!usableStart(start, now)) throw unavailableStart();
-    const deadline = new Date(now + duration * 1000).toISOString();
-    const [capacity] = await tx.execute<{
-      all_open: number;
-      own_active: number;
-      nearby: number | null;
-    }>(sql`
+  return start;
+}
+
+export async function createWindow(
+  tx: Transaction,
+  actor: string,
+  asset: Asset,
+  start: MarketAttempt,
+  duration: Duration,
+) {
+  const [clock] = await tx.execute<{ now: string }>(
+    sql`select clock_timestamp()::text as now`,
+  );
+  const now = Date.parse(clock.now);
+  if (!usableStart(start, now)) throw unavailableStart();
+  const deadline = new Date(now + duration * 1000).toISOString();
+  const [capacity] = await tx.execute<{
+    all_open: number;
+    own_active: number;
+    nearby: number | null;
+  }>(sql`
       select
         (select count(*)::int from coldfeet.jobs
           where kind = 'expiry' and state <> 'complete') as all_open,
@@ -166,62 +239,67 @@ export async function freezeTicket(
           ) deadlines
         ) band where band.deadline <= ${deadline}::timestamptz) as nearby
     `);
-    if (capacity.own_active >= 10) {
-      throw new RequestError(
-        409,
-        "ACTIVE_LIMIT",
-        "You have 10 tickets on ice. Try again once one is ready.",
-      );
-    }
-    if (capacity.all_open >= 100 || (capacity.nearby ?? 0) > 20) {
-      throw new RequestError(
-        503,
-        "COOLDOWN_CAPACITY",
-        "The freezer is busy. Try again in a minute.",
-      );
-    }
-    const startsAt = new Date(now).toISOString();
-    const [window] = await tx
-      .insert(cooldowns)
-      .values({ ...asset, startsAt, deadline, duration })
-      .returning({ id: cooldowns.id });
-    const [participation] = await tx
-      .insert(participations)
-      .values({
-        cooldownId: window.id,
-        actorId: actor,
-        joinedAt: startsAt,
-        side: input.side,
-        reason: input.reason,
-        note: input.note || null,
-        amount: amount ?? null,
-        monitoredAddress,
-      })
-      .returning({ id: participations.id });
-    await tx
-      .insert(observations)
-      .values({ ...start, cooldownId: window.id, phase: "start", attempt: 0 });
-    await tx.insert(jobs).values([
-      { cooldownId: window.id, runAt: deadline },
-      {
-        cooldownId: window.id,
-        kind: "chart",
-        runAt: new Date(Date.parse(deadline) + 20_000).toISOString(),
-      },
-    ]);
-    if (monitoredAddress)
-      await scheduleWalletChecks(tx, participation.id, deadline);
-    await tx.insert(freezeRequests).values({
-      actorId: actor,
-      key,
-      requestHash,
-      participationId: participation.id,
-    });
-    return participation;
-  });
+  if (capacity.own_active >= 10) {
+    throw new RequestError(
+      409,
+      "ACTIVE_LIMIT",
+      "You have 10 tickets on ice. Try again once one is ready.",
+    );
+  }
+  if (capacity.all_open >= 100 || (capacity.nearby ?? 0) > 20) {
+    throw new RequestError(
+      503,
+      "COOLDOWN_CAPACITY",
+      "The freezer is busy. Try again in a minute.",
+    );
+  }
+  const startsAt = new Date(now).toISOString();
+  const [window] = await tx
+    .insert(cooldowns)
+    .values({ ...asset, startsAt, deadline, duration })
+    .returning({ id: cooldowns.id });
+  await tx
+    .insert(observations)
+    .values({ ...start, cooldownId: window.id, phase: "start", attempt: 0 });
+  await tx.insert(jobs).values([
+    { cooldownId: window.id, runAt: deadline },
+    {
+      cooldownId: window.id,
+      kind: "chart",
+      runAt: new Date(Date.parse(deadline) + 20_000).toISOString(),
+    },
+  ]);
+  return { id: window.id, startsAt, deadline };
 }
 
-function projectObservation(
+export async function insertParticipation(
+  tx: Transaction,
+  cooldownId: string,
+  actorId: string,
+  joinedAt: string,
+  deadline: string,
+  input: z.infer<typeof joinInput>,
+) {
+  const [participation] = await tx
+    .insert(participations)
+    .values({
+      cooldownId,
+      actorId,
+      joinedAt,
+      side: input.side,
+      reason: input.reason,
+      note: input.note || null,
+      amount: input.amount ?? null,
+      monitoredAddress: input.monitoredAddress,
+      shareReason: input.shareReason,
+    })
+    .returning({ id: participations.id });
+  if (input.monitoredAddress)
+    await scheduleWalletChecks(tx, participation.id, deadline);
+  return participation;
+}
+
+export function projectObservation(
   row: typeof observations.$inferSelect,
 ): MarketAttempt {
   return {
@@ -274,6 +352,7 @@ export async function getTicket(
       scope: cooldowns,
       start: observations,
       decision: decisions,
+      shareId: iceboxes.shareId,
       serverNow: sql<string>`statement_timestamp()::text`,
     })
     .from(participations)
@@ -286,6 +365,7 @@ export async function getTicket(
       ),
     )
     .leftJoin(decisions, eq(participations.id, decisions.participationId))
+    .leftJoin(iceboxes, eq(iceboxes.cooldownId, cooldowns.id))
     .where(and(eq(participations.id, id), eq(participations.actorId, actor)));
   if (!owned) return null;
   const { ticket, scope, start, decision } = owned;
@@ -310,6 +390,13 @@ export async function getTicket(
     reportedAt: decision?.reportedAt ?? null,
     serverNow,
     startsAt: scope.startsAt,
+    ...(owned.shareId && {
+      icebox: {
+        shareId: owned.shareId,
+        joinedAt: ticket.joinedAt,
+        shareReason: ticket.shareReason,
+      },
+    }),
     deadline: scope.deadline,
     start: projectObservation(start),
   };
@@ -424,6 +511,7 @@ export async function thawTicket(
 
 export const ticketAction = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("endEarly") }),
+  z.strictObject({ action: z.literal("withdrawReason") }),
   z.strictObject({
     action: z.literal("adherence"),
     value: z.enum(adherenceChoices).nullable(),
@@ -442,6 +530,10 @@ export async function updateTicket(
   id: string,
   input: TicketAction,
 ) {
+  if (input.action === "withdrawReason") {
+    await withdrawReason(actor, id);
+    return refreshedTicket(actor, id);
+  }
   await db().transaction(async (tx) => {
     const owned = await ownedParticipation(tx, actor, id);
     const active =
@@ -510,6 +602,8 @@ export async function updateTicket(
 
 export async function deleteTicket(actor: string, id: string) {
   await db().transaction(async (tx) => {
+    await lockActor(tx, actor);
+    if (await deleteIceboxTicket(tx, actor, id)) return;
     const [owned] = await tx
       .select({ cooldownId: participations.cooldownId })
       .from(participations)

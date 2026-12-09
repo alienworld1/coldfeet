@@ -287,6 +287,25 @@ export function TicketJourney({ initial }: { initial: TicketView }) {
         endedEarly={endedEarly}
         state={reflecting && !opened ? "reflection" : ticket.state}
       >
+        {ticket.icebox && (
+          <div className="mb-4 space-y-1">
+            <p className="label">Your Icebox wait</p>
+            <p className="time-detail">
+              <LocalTime value={ticket.icebox.joinedAt} /> to{" "}
+              <LocalTime value={ticket.endedEarlyAt ?? ticket.deadline} />
+            </p>
+            <p className="time-detail">
+              Market observations cover the full Icebox window.
+            </p>
+            <Link
+              className="text-action"
+              href={`/iceboxes/${ticket.icebox.shareId}`}
+              prefetch={false}
+            >
+              View shared Icebox
+            </Link>
+          </div>
+        )}
         {active && (
           <>
             <p className="label">{durationLabels[ticket.duration]} cooldown</p>
@@ -434,6 +453,25 @@ export function TicketJourney({ initial }: { initial: TicketView }) {
           </>
         )}
         {active && <CurrentMarket path={ticketPath} />}
+        {ticket.icebox?.shareReason && (
+          <section
+            className="mt-4 border-t border-[var(--border)] pt-4"
+            aria-label="Group sharing"
+          >
+            <p className="time-detail">
+              Removing consent also removes any published reason summary. People
+              may already have seen it.
+            </p>
+            <button
+              className="text-action"
+              type="button"
+              disabled={submitting}
+              onClick={() => update({ action: "withdrawReason" })}
+            >
+              Withdraw reason sharing
+            </button>
+          </section>
+        )}
         <section
           className="mt-4 grid gap-3 border-t border-[var(--border)] pt-4"
           aria-label="Self-report"

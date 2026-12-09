@@ -4,11 +4,21 @@ import { Mascot } from "@/components/mascot";
 import { StartTicket } from "@/components/start-ticket";
 import { actorId } from "@/server/session";
 import { listTickets } from "@/server/ticket-service";
+import { durations } from "@/lib/tickets";
+import { address } from "@/server/market-facts";
 
 export const dynamic = "force-dynamic";
 
-export default async function Home() {
-  const actor = await actorId();
+export default async function Home({
+  searchParams,
+}: {
+  searchParams: Promise<{ token?: string; duration?: string }>;
+}) {
+  const [actor, params] = await Promise.all([actorId(), searchParams]);
+  const token = address.safeParse(params.token);
+  const duration = durations.find(
+    (option) => String(option) === params.duration,
+  );
   const tickets = actor ? await listTickets(actor) : [];
   return (
     <main className="shell home" id="main">
@@ -54,7 +64,10 @@ export default async function Home() {
           <Mascot className="hero-mascot" />
         </div>
       </div>
-      <StartTicket />
+      <StartTicket
+        initialToken={token.success ? token.data : undefined}
+        initialDuration={duration}
+      />
       {tickets.length > 0 && (
         <section className="returning" aria-labelledby="returning-title">
           <h2 id="returning-title">Your tickets</h2>

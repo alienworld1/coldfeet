@@ -76,10 +76,31 @@
     @apply mx-auto w-full max-w-[1120px] px-4 sm:px-6;
   }
   .site-header {
+    container-type: inline-size;
     border-bottom: 1px solid var(--border);
   }
   .header-row {
     @apply flex min-h-18 items-center justify-between;
+  }
+  .site-nav-links {
+    @apply absolute right-0 top-full z-10 mt-2 hidden min-w-36 rounded-xl border bg-surface p-2;
+    border-color: var(--control-border);
+  }
+  .site-nav-links[data-expanded="true"] {
+    display: block;
+  }
+  @container (min-width: 32rem) {
+    .site-header .site-nav-toggle {
+      display: none;
+    }
+    .site-nav-links,
+    .site-nav-links[data-expanded="true"] {
+      @apply static mt-0 flex min-w-0 items-center gap-5 border-0 bg-transparent p-0;
+    }
+  }
+  .site-nav-links [aria-current="page"] {
+    text-decoration: underline;
+    text-underline-offset: 0.3em;
   }
   .wordmark {
     @apply inline-flex min-h-12 items-center gap-2 font-display text-[26px] font-bold tracking-[-.06em];
@@ -530,4 +551,8 @@
 .action[aria-pressed="true"] {
   color: var(--primary-foreground);
   background: var(--primary);
+}
+
+.icebox-page .ticket-wrap {
+  max-width: 42rem;
 }

@@ -25,6 +25,7 @@
     "@solana/kit": "^8.6.0",
     "decimal.js": "^10.6.0",
     "drizzle-orm": "^0.45.4",
+    "grammy": "^1.48.0",
     "lucide-react": "^1.89.0",
     "next": "^16.5.1",
     "postgres": "^4.2.0",

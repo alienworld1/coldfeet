@@ -144,6 +144,7 @@ export type TicketView = Asset & {
   note: string | null;
   amount: string | null;
   duration: Duration;
+  icebox?: { shareId: string; joinedAt: string; shareReason: boolean };
   startsAt: string;
   deadline: string;
   endedEarlyAt: string | null;
