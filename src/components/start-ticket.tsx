@@ -1,0 +1,354 @@
+"use client";
+
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowRight, ChevronDown, Search, Timer } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { money, shortAddress } from "@/lib/format";
+import { reasons, sides, type SearchAsset, type Side } from "@/lib/tickets";
+import { Attribution, MarketDetails, TicketPaper } from "./ticket-paper";
+import { HoldButton } from "./hold-button";
+import { ClientError, responseJson } from "./http-client";
+
+type SearchChoice = SearchAsset & { offer: string };
+type SearchState = { query: string; assets?: SearchChoice[]; error?: string };
+
+export function StartTicket() {
+  const [query, setQuery] = useState("");
+  const [search, setSearch] = useState<SearchState>({ query: "" });
+  const [retry, setRetry] = useState(0);
+  const [selected, setSelected] = useState<SearchChoice | null>(null);
+  const [choosing, setChoosing] = useState(true);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const term = query.trim();
+  const searching = choosing && term.length >= 2 && search.query !== term;
+  const assets = search.query === term ? search.assets : undefined;
+  const error = search.query === term ? search.error : undefined;
+
+  useEffect(() => {
+    if (!choosing || term.length < 2) return;
+    const abort = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const result = await responseJson<{ assets: SearchChoice[] }>(
+          await fetch(`/api/tokens/search?q=${encodeURIComponent(term)}`, {
+            signal: abort.signal,
+          }),
+        );
+        if (!abort.signal.aborted)
+          setSearch({ query: term, assets: result.assets });
+      } catch (error) {
+        if (!abort.signal.aborted)
+          setSearch({
+            query: term,
+            error:
+              error instanceof ClientError
+                ? error.message
+                : "Couldn't load market data. Try again.",
+          });
+      }
+    }, 350);
+    return () => {
+      window.clearTimeout(timer);
+      abort.abort();
+    };
+  }, [choosing, retry, term]);
+
+  useEffect(() => {
+    if (selected && !choosing) heading.current?.focus();
+  }, [selected, choosing]);
+
+  function repeat() {
+    setSearch({ query: "" });
+    setRetry((value) => value + 1);
+  }
+
+  return (
+    <>
+      <section className="lookup" aria-label="Find a Solana token">
+        <search>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (error || !assets) repeat();
+            }}
+          >
+            <label className="label" htmlFor="token-query">
+              Find a Solana token
+            </label>
+            <div className="search-field">
+              <Search size={20} aria-hidden="true" />
+              <input
+                ref={input}
+                id="token-query"
+                type="search"
+                name="q"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                placeholder="Token name, ticker or mint"
+                minLength={2}
+                maxLength={64}
+                value={query}
+                onChange={(event) => {
+                  setChoosing(true);
+                  setSearch({ query: "" });
+                  setQuery(event.target.value);
+                }}
+              />
+            </div>
+          </form>
+        </search>
+        {choosing && (
+          <>
+            <div className="search-message" role="status">
+              {searching && "Checking Solana pools…"}
+              {!searching &&
+                assets?.length === 0 &&
+                "No matching token with a usable pool. Try its exact mint."}
+              {!searching &&
+                assets &&
+                assets.length > 1 &&
+                "Check the mint before choosing."}
+            </div>
+            {error && (
+              <div className="notice" role="alert">
+                <p>{error}</p>
+                <button className="text-action" onClick={repeat}>
+                  Try again
+                </button>
+              </div>
+            )}
+            {assets && assets.length > 0 && (
+              <>
+                <ul className="token-results">
+                  {assets.map((asset) => (
+                    <li key={asset.mint}>
+                      <button
+                        type="button"
+                        className="token-select"
+                        onClick={() => {
+                          setSelected(asset);
+                          setChoosing(false);
+                        }}
+                      >
+                        <span className="token-mark" aria-hidden="true">
+                          {asset.symbol.slice(0, 2)}
+                        </span>
+                        <span className="min-w-0">
+                          <strong>
+                            {asset.name} <span>{asset.symbol}</span>
+                          </strong>
+                          <span className="mint">
+                            {shortAddress(asset.mint)} ·{" "}
+                            {asset.venue ?? "Solana pool"}
+                          </span>
+                        </span>
+                        <span className="flex shrink-0 items-center gap-2">
+                          <span className="quote">
+                            {money(asset.preview.price)}
+                          </span>
+                          <ArrowRight size={16} aria-hidden="true" />
+                        </span>
+                      </button>
+                      <details className="token-address">
+                        <summary>Full mint and pool</summary>
+                        <p>
+                          Mint <code>{asset.mint}</code>
+                        </p>
+                        <p>
+                          Pool <code>{asset.pool}</code>
+                        </p>
+                        <p>Pool reserve {money(asset.preview.reserve)}</p>
+                      </details>
+                    </li>
+                  ))}
+                </ul>
+                <Attribution />
+              </>
+            )}
+          </>
+        )}
+      </section>
+      {selected && (
+        <Compose
+          asset={selected}
+          heading={heading}
+          reselect={() => {
+            setChoosing(true);
+            repeat();
+            input.current?.focus();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function Compose({
+  asset,
+  heading,
+  reselect,
+}: {
+  asset: SearchChoice;
+  heading: React.RefObject<HTMLHeadingElement | null>;
+  reselect: () => void;
+}) {
+  const router = useRouter();
+  const [side, setSide] = useState<Side>("buy");
+  const [chosen, setChosen] = useState<Partial<Record<Side, string>>>({});
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<{
+    message: string;
+    reselect: boolean;
+  } | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const request = useRef<{ input: string; key: string } | null>(null);
+  const inFlight = useRef(false);
+  const reason = chosen[side];
+
+  async function freeze(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (inFlight.current || !reason) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError(null);
+    const details = { offer: asset.offer, side, reason, note };
+    const input = JSON.stringify(details);
+    if (request.current?.input !== input)
+      request.current = { input, key: crypto.randomUUID() };
+    try {
+      const session = await fetch("/api/session", {
+        method: "POST",
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!session.ok) await responseJson(session);
+      const ticket = await responseJson<{ id: string }>(
+        await fetch("/api/cooldowns", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...details, key: request.current.key }),
+          signal: AbortSignal.timeout(15_000),
+        }),
+      );
+      router.push(`/tickets/${ticket.id}`);
+    } catch (err) {
+      setError({
+        message:
+          err instanceof ClientError
+            ? err.message
+            : "Couldn't confirm the Freeze. Your details are still here. Try again.",
+        reselect: err instanceof ClientError && err.code === "RESELECT_POOL",
+      });
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="compose">
+      <form
+        ref={form}
+        onSubmit={freeze}
+        className="compose-form"
+        aria-labelledby="compose-title"
+      >
+        <h2 id="compose-title" tabIndex={-1} ref={heading}>
+          What were you about to do?
+        </h2>
+        <fieldset disabled={busy}>
+          <legend className="label">Intention</legend>
+          <div className="flex gap-2">
+            {sides.map((option) => (
+              <label className="choice flex-1" key={option}>
+                <input
+                  type="radio"
+                  name="side"
+                  checked={option === side}
+                  value={option}
+                  onChange={() => setSide(option)}
+                />
+                {option === "buy" ? "Almost bought" : "Almost sold"}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset disabled={busy}>
+          <legend className="label">Reason</legend>
+          <div className="reason-choices">
+            {reasons[side].map((option) => (
+              <label className="choice" key={option}>
+                <input
+                  type="radio"
+                  name="reason"
+                  value={option}
+                  checked={option === reason}
+                  onChange={() => setChosen({ ...chosen, [side]: option })}
+                  required
+                />
+                {option}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <details className="context">
+          <summary>
+            <ChevronDown size={15} aria-hidden="true" /> Add a private note
+          </summary>
+          <label className="label" htmlFor="note">
+            Note (optional)
+          </label>
+          <textarea
+            id="note"
+            name="note"
+            rows={3}
+            maxLength={500}
+            value={note}
+            disabled={busy}
+            onChange={(event) => setNote(event.target.value)}
+          />
+        </details>
+        <div className="freeze-controls">
+          <p className="flex items-center gap-2">
+            <Timer size={17} aria-hidden="true" /> 5-minute cooldown
+          </p>
+          <HoldButton
+            disabled={busy}
+            submit={() => form.current?.requestSubmit()}
+          />
+          <p id="hold-instructions" className="micro">
+            Hold for one second or use Freeze ticket.
+          </p>
+          <button type="submit" className="text-action" disabled={busy}>
+            {busy ? "Putting it on ice…" : "Freeze ticket"}
+          </button>
+          <p role="status" className="sr-only">
+            {busy ? "Putting it on ice…" : ""}
+          </p>
+          {error && (
+            <div className="notice" role="alert">
+              <p>{error.message}</p>
+              {error.reselect && (
+                <button
+                  type="button"
+                  className="text-action"
+                  onClick={reselect}
+                >
+                  Reselect token
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </form>
+      <TicketPaper asset={asset} side={side} reason={reason} state="draft">
+        <p className="label">Reference price</p>
+        <p className="reading">{money(asset.preview.price)}</p>
+        <MarketDetails asset={asset} observation={asset.preview} />
+        <Attribution />
+      </TicketPaper>
+    </section>
+  );
+}

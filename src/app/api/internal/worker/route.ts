@@ -1,0 +1,24 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+import { workerSecret } from "@/server/config";
+import { runExpiryWorker } from "@/server/expiry-worker";
+import { handle, json } from "@/server/http";
+
+export const runtime = "nodejs";
+export const maxDuration = 60;
+const digest = (value: string) => createHash("sha256").update(value).digest();
+
+export function POST(request: Request) {
+  return handle(async () => {
+    const authorization = request.headers.get("authorization");
+    if (
+      !authorization ||
+      !timingSafeEqual(
+        digest(authorization),
+        digest(`Bearer ${workerSecret()}`),
+      )
+    ) {
+      return json({ code: "NOT_FOUND" }, 404);
+    }
+    return json(await runExpiryWorker());
+  });
+}

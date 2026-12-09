@@ -1,0 +1,86 @@
+import Link from "next/link";
+import { ArrowRight, Snowflake } from "lucide-react";
+import { Mascot } from "@/components/mascot";
+import { StartTicket } from "@/components/start-ticket";
+import { actorId } from "@/server/session";
+import { listTickets } from "@/server/ticket-service";
+
+export const dynamic = "force-dynamic";
+
+export default async function Home() {
+  const actor = await actorId();
+  const tickets = actor ? await listTickets(actor) : [];
+  return (
+    <main className="shell home" id="main">
+      <div className="hero">
+        <div>
+          <h1>
+            Almost did something <span>stupid?</span>
+          </h1>
+          <p>Put that decision on ice. Give it a minute.</p>
+        </div>
+        <div className="hero-art" aria-hidden="true">
+          <svg viewBox="0 0 300 220" fill="none">
+            <path
+              d="m16 117 89-68 165 22 14 67-86 64-164-27z"
+              fill="var(--ice)"
+              stroke="var(--ice-edge)"
+            />
+            <path
+              d="m16 117 164 25 90-71-165-22zm164 25 18 60 86-64-14-67z"
+              fill="var(--ice-edge)"
+              opacity=".22"
+            />
+            <path
+              d="m180 142 18 60m-18-60 90-71m-90 71L16 117m20 28 47 7m-36 5 27 4m160-10 33-26m-22 11 20-16"
+              stroke="var(--ice-edge)"
+              strokeLinecap="round"
+            />
+            <ellipse
+              cx="148"
+              cy="119"
+              rx="52"
+              ry="11"
+              fill="var(--ice-edge)"
+              opacity=".28"
+            />
+            <path
+              d="m69 61 32-24 31 4m99 100 38-27M141 18v14m-7-7h14m98 22v18m-9-9h18M62 177v15m-8-8h16"
+              stroke="var(--ice-edge)"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+          </svg>
+          <Mascot className="hero-mascot" />
+        </div>
+      </div>
+      <StartTicket />
+      {tickets.length > 0 && (
+        <section className="returning" aria-labelledby="returning-title">
+          <h2 id="returning-title">Your tickets</h2>
+          <ul>
+            {tickets.map((ticket) => (
+              <li key={ticket.id}>
+                <Link href={`/tickets/${ticket.id}`} prefetch={false}>
+                  <Snowflake size={18} aria-hidden="true" />
+                  <span>
+                    <strong>{ticket.symbol}</strong> ·{" "}
+                    {ticket.side === "buy" ? "Almost bought" : "Almost sold"}
+                  </span>
+                  <span className="returning-state">
+                    {ticket.revealed
+                      ? "Opened"
+                      : ticket.ready
+                        ? "Ready to thaw"
+                        : "On ice"}
+                  </span>
+                  <ArrowRight size={17} aria-hidden="true" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </main>
+  );
+}

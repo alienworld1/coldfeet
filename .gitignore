@@ -1,0 +1,11 @@
+/agent-docs/
+/.env*
+!/.env.example
+/node_modules/
+/.next/
+/next-env.d.ts
+/coverage/
+/playwright-report/
+/test-results/
+/.vercel/
+*.tsbuildinfo
