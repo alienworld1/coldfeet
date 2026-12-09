@@ -1,4 +1,6 @@
-import { useSyncExternalStore, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { LocalTime } from "./local-time";
+export { LocalTime } from "./local-time";
 import type { Asset, MarketAttempt, Side } from "@/lib/tickets";
 import { money, shortAddress } from "@/lib/format";
 import { Mascot } from "./mascot";
@@ -12,29 +14,6 @@ export function Attribution() {
     >
       Powered by CoinGecko API
     </a>
-  );
-}
-
-const subscribeToClock = () => () => {};
-
-export function LocalTime({ value }: { value: string }) {
-  const localized = useSyncExternalStore(
-    subscribeToClock,
-    () => true,
-    () => false,
-  );
-  return (
-    <time dateTime={value}>
-      {new Intl.DateTimeFormat("en", {
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-        second: "2-digit",
-        timeZoneName: "short",
-        timeZone: localized ? undefined : "UTC",
-      }).format(new Date(value))}
-    </time>
   );
 }
 
@@ -121,6 +100,8 @@ export function TicketPaper({
   side,
   reason,
   note,
+  amount,
+  endedEarly,
   state,
   children,
 }: {
@@ -128,16 +109,21 @@ export function TicketPaper({
   side: Side;
   reason?: string;
   note?: string | null;
-  state: "draft" | "active" | "ready" | "opened" | "reflection";
+  amount?: string | null;
+  endedEarly?: boolean;
+  state: "draft" | "active" | "ready" | "opened" | "reflection" | "ended_early";
   children: ReactNode;
 }) {
-  const stamp = {
-    draft: "Draft",
-    active: "On ice",
-    ready: "Ready to thaw",
-    opened: "Opened",
-    reflection: "Thawing",
-  }[state];
+  const stamp = endedEarly
+    ? "Ended early"
+    : {
+        draft: "Draft",
+        active: "On ice",
+        ready: "Ready to thaw",
+        opened: "Opened",
+        reflection: "Thawing",
+        ended_early: "Ended early",
+      }[state];
   return (
     <div className="ticket-wrap" data-ticket={state}>
       <article className="ticket-paper" aria-label="ColdFeet ticket">
@@ -156,6 +142,9 @@ export function TicketPaper({
           </h2>
           <p className="mint">{shortAddress(asset.mint)}</p>
           {reason && <p className="ticket-reason">{reason}</p>}
+          {amount && (
+            <p className="time-detail mt-1">Intended amount {money(amount)}</p>
+          )}
           {note && <p className="ticket-note">{note}</p>}
         </div>
         <div className="perforation" aria-hidden="true" />

@@ -22,7 +22,15 @@ export function percent(value: string) {
   return `${numeric > 0 ? "+" : ""}${new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(numeric)}%`;
 }
 
-export function clockLabel(seconds: number) {
+export function clockLabel(
+  seconds: number,
+  showHours = seconds >= 3600,
+): string {
+  if (showHours) {
+    return `${Math.floor(seconds / 3600)
+      .toString()
+      .padStart(2, "0")}:${clockLabel(seconds % 3600, false)}`;
+  }
   return `${Math.floor(seconds / 60)
     .toString()
     .padStart(2, "0")}:${(seconds % 60).toString().padStart(2, "0")}`;

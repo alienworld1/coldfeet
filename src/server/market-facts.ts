@@ -20,6 +20,10 @@ const amount = z
     (value) => new Decimal(value).e >= -100 && new Decimal(value).e <= 100,
   )
   .transform((value) => new Decimal(value).toFixed());
+const percentAmount = z
+  .string()
+  .max(32)
+  .regex(/^-?\d+(?:\.\d+)?$/);
 const date = z.iso.datetime({ offset: true });
 const relation = z.object({ data: z.object({ id: z.string().max(90) }) });
 const activityCount = z.number().int().nonnegative();
@@ -39,6 +43,13 @@ const poolSchema = z
       reserve_in_usd: amount.nullish().catch(null),
       pool_created_at: date.nullish().catch(null),
       last_updated_at: date.nullish(),
+      price_change_percentage: z
+        .object({
+          h1: percentAmount.optional().catch(undefined),
+          h24: percentAmount.optional().catch(undefined),
+        })
+        .nullish()
+        .catch(null),
       transactions: z
         .object({ h1: z.object({ buys: activityCount, sells: activityCount }) })
         .nullish()
@@ -245,6 +256,10 @@ export function selectAssets(
           venue: venues.get(pool.relationships.dex?.data.id ?? "") ?? null,
           poolCreatedAt: pool.attributes.pool_created_at ?? null,
           preview,
+          ...(poolSide === "base" && {
+            change1h: pool.attributes.price_change_percentage?.h1,
+            change24h: pool.attributes.price_change_percentage?.h24,
+          }),
         };
         const candidate = {
           asset,

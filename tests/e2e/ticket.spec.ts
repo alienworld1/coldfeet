@@ -47,7 +47,8 @@ test("guest freezes once, closes the browser, then returns and thaws", async ({
       page.getByRole("heading", { name: "What were you about to do?" }),
     ).toBeFocused();
     await page.getByRole("radio", { name: "It's pumping." }).check();
-    await page.getByText("Add a private note").click();
+    await page.getByRole("radio", { name: "5m", exact: true }).check();
+    await page.getByText("Private context").click();
     await page
       .getByLabel("Note (optional)")
       .fill("Take another look after five minutes.");

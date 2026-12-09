@@ -3,9 +3,14 @@ import { createHash } from "node:crypto";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
+  adherenceChoices,
+  durations,
+  finalChoices,
   FIVE_MINUTES,
+  reportChoices,
   reasons,
   sides,
+  validIntendedAmount,
   type MarketAttempt,
   type Reflection,
   type TicketView,
@@ -17,6 +22,7 @@ import { normalizePool, usableStart } from "./market-facts";
 import { verifyOffer } from "./offer";
 import { requireRate } from "./rate-limit";
 import {
+  charts,
   cooldowns,
   decisions,
   freezeRequests,
@@ -31,6 +37,8 @@ export const freezeInput = z
     key: z.uuid(),
     offer: z.string().min(44).max(3000),
     side: z.enum(sides),
+    duration: z.literal(durations).optional(),
+    amount: z.string().refine(validIntendedAmount).nullish(),
     reason: z.string().max(60),
     note: z
       .string()
@@ -78,7 +86,24 @@ export async function freezeTicket(
   actor: string,
   input: z.infer<typeof freezeInput>,
 ) {
-  const { key, ...details } = input;
+  const {
+    key,
+    offer,
+    side,
+    reason,
+    note,
+    amount,
+    duration = FIVE_MINUTES,
+  } = input;
+  // Preserve the retry hash of tickets committed before duration and amount were added.
+  const details = {
+    offer,
+    side,
+    reason,
+    note,
+    ...(duration !== FIVE_MINUTES && { duration }),
+    ...(amount && { amount }),
+  };
   const requestHash = createHash("sha256")
     .update(JSON.stringify(details))
     .digest("hex");
@@ -86,7 +111,7 @@ export async function freezeTicket(
   if (previous) return previous;
 
   await requireRate("freeze", actor, 5);
-  const asset = verifyOffer(input.offer);
+  const asset = verifyOffer(offer);
   let sample: Awaited<ReturnType<typeof samplePools>>;
   try {
     sample = await samplePools([asset.pool], false);
@@ -114,19 +139,27 @@ export async function freezeTicket(
     );
     const now = Date.parse(clock.now);
     if (!usableStart(start, now)) throw unavailableStart();
+    const deadline = new Date(now + duration * 1000).toISOString();
     const [capacity] = await tx.execute<{
       all_open: number;
       own_active: number;
-      nearby: number;
+      nearby: number | null;
     }>(sql`
-      select count(*) filter (where j.state <> 'complete')::int as all_open,
-        count(*) filter (where c.deadline > ${clock.now}::timestamptz and exists (
-          select 1 from coldfeet.participations p where p.cooldown_id = c.id and p.actor_id = ${actor}
-        ))::int as own_active,
-        count(*) filter (where c.deadline > ${clock.now}::timestamptz + interval '290 seconds'
-          and c.deadline <= ${clock.now}::timestamptz + interval '300 seconds')::int as nearby
-      from coldfeet.jobs j join coldfeet.cooldowns c on c.id = j.cooldown_id
-      where j.state <> 'complete' or c.deadline > ${clock.now}::timestamptz
+      select
+        (select count(*)::int from coldfeet.jobs
+          where kind = 'expiry' and state <> 'complete') as all_open,
+        (select count(*)::int from coldfeet.participations p
+          join coldfeet.cooldowns c on c.id = p.cooldown_id
+          where p.actor_id = ${actor} and p.ended_early_at is null
+            and c.deadline > ${clock.now}::timestamptz) as own_active,
+        (select max(band.total)::int from (
+          select deadline, count(*) over (order by deadline range between current row and interval '10 seconds' following) as total
+          from (
+            select deadline from coldfeet.cooldowns
+            where deadline between ${deadline}::timestamptz - interval '10 seconds' and ${deadline}::timestamptz + interval '10 seconds'
+            union all select ${deadline}::timestamptz
+          ) deadlines
+        ) band where band.deadline <= ${deadline}::timestamptz) as nearby
     `);
     if (capacity.own_active >= 10) {
       throw new RequestError(
@@ -135,18 +168,17 @@ export async function freezeTicket(
         "You have 10 tickets on ice. Try again once one is ready.",
       );
     }
-    if (capacity.all_open >= 100 || capacity.nearby >= 20) {
+    if (capacity.all_open >= 100 || (capacity.nearby ?? 0) > 20) {
       throw new RequestError(
         503,
         "COOLDOWN_CAPACITY",
         "The freezer is busy. Try again in a minute.",
       );
     }
-    const deadline = new Date(now + FIVE_MINUTES * 1000).toISOString();
     const startsAt = new Date(now).toISOString();
     const [window] = await tx
       .insert(cooldowns)
-      .values({ ...asset, startsAt, deadline })
+      .values({ ...asset, startsAt, deadline, duration })
       .returning({ id: cooldowns.id });
     const [participation] = await tx
       .insert(participations)
@@ -157,12 +189,20 @@ export async function freezeTicket(
         side: input.side,
         reason: input.reason,
         note: input.note || null,
+        amount: amount ?? null,
       })
       .returning({ id: participations.id });
     await tx
       .insert(observations)
       .values({ ...start, cooldownId: window.id, phase: "start", attempt: 0 });
-    await tx.insert(jobs).values({ cooldownId: window.id, runAt: deadline });
+    await tx.insert(jobs).values([
+      { cooldownId: window.id, runAt: deadline },
+      {
+        cooldownId: window.id,
+        kind: "chart",
+        runAt: new Date(Date.parse(deadline) + 20_000).toISOString(),
+      },
+    ]);
     await tx.insert(freezeRequests).values({
       actorId: actor,
       key,
@@ -197,19 +237,23 @@ export async function listTickets(actor: string) {
       side: participations.side,
       deadline: cooldowns.deadline,
       ready: sql<boolean>`${cooldowns.deadline} <= statement_timestamp()`,
-      revealed: sql<boolean>`${decisions.participationId} is not null`,
     })
     .from(participations)
     .innerJoin(cooldowns, eq(cooldowns.id, participations.cooldownId))
     .leftJoin(decisions, eq(decisions.participationId, participations.id))
-    .where(eq(participations.actorId, actor))
+    .where(
+      and(
+        eq(participations.actorId, actor),
+        sql`${decisions.reflection} is null and ${participations.endedEarlyAt} is null`,
+      ),
+    )
     .orderBy(
       asc(
-        sql`case when ${decisions.participationId} is not null then 2 when ${cooldowns.deadline} <= statement_timestamp() then 0 else 1 end`,
+        sql`case when ${cooldowns.deadline} <= statement_timestamp() then 0 else 1 end`,
       ),
       desc(participations.joinedAt),
     )
-    .limit(20);
+    .limit(4);
 }
 
 export async function getTicket(
@@ -221,7 +265,7 @@ export async function getTicket(
       ticket: participations,
       scope: cooldowns,
       start: observations,
-      reflection: decisions.reflection,
+      decision: decisions,
       serverNow: sql<string>`statement_timestamp()::text`,
     })
     .from(participations)
@@ -236,7 +280,7 @@ export async function getTicket(
     .leftJoin(decisions, eq(participations.id, decisions.participationId))
     .where(and(eq(participations.id, id), eq(participations.actorId, actor)));
   if (!owned) return null;
-  const { ticket, scope, start, reflection } = owned;
+  const { ticket, scope, start, decision } = owned;
   const serverNow = new Date(owned.serverNow).toISOString();
   const view = {
     id,
@@ -250,25 +294,54 @@ export async function getTicket(
     side: ticket.side,
     reason: ticket.reason,
     note: ticket.note,
+    amount: ticket.amount,
+    duration: scope.duration,
+    endedEarlyAt: ticket.endedEarlyAt,
+    adherence: decision?.adherence ?? null,
+    reportedAction: decision?.reportedAction ?? null,
+    reportedAt: decision?.reportedAt ?? null,
     serverNow,
     startsAt: scope.startsAt,
     deadline: scope.deadline,
     start: projectObservation(start),
   };
-  if (Date.parse(scope.deadline) > Date.parse(serverNow))
+  if (
+    !ticket.endedEarlyAt &&
+    Date.parse(scope.deadline) > Date.parse(serverNow)
+  )
     return { ...view, state: "active" };
-  if (!reflection) return { ...view, state: "ready" };
+  if (!decision?.reflection)
+    return { ...view, state: ticket.endedEarlyAt ? "ended_early" : "ready" };
 
   const [result] = await db()
-    .select({ resolution: resolutions, expiry: observations })
-    .from(resolutions)
+    .select({
+      resolution: resolutions,
+      expiry: observations,
+      chart: charts,
+      chartState: jobs.state,
+    })
+    .from(cooldowns)
+    .leftJoin(resolutions, eq(resolutions.cooldownId, cooldowns.id))
     .leftJoin(observations, eq(resolutions.observationId, observations.id))
-    .where(eq(resolutions.cooldownId, scope.id));
+    .leftJoin(charts, eq(charts.cooldownId, cooldowns.id))
+    .leftJoin(
+      jobs,
+      and(eq(jobs.cooldownId, cooldowns.id), eq(jobs.kind, "chart")),
+    )
+    .where(eq(cooldowns.id, scope.id));
+  if (!result) return null;
   return {
     ...view,
     state: "opened",
-    reflection,
-    result: result
+    reflection: decision.reflection,
+    final: decision.final,
+    chart:
+      result.chartState !== "complete"
+        ? { status: "pending" }
+        : result.chart?.series
+          ? { status: "ready", series: result.chart.series }
+          : { status: "failed" },
+    result: result.resolution
       ? {
           timing: result.resolution.timing,
           change: result.resolution.change,
@@ -279,40 +352,176 @@ export async function getTicket(
   };
 }
 
+async function ownedParticipation(tx: Transaction, actor: string, id: string) {
+  const [owned] = await tx.execute<{
+    deadline: string;
+    endedEarlyAt: string | null;
+  }>(sql`
+    select c.deadline::text, p.ended_early_at::text as "endedEarlyAt"
+    from coldfeet.participations p join coldfeet.cooldowns c on c.id = p.cooldown_id
+    where p.id = ${id} and p.actor_id = ${actor}
+    for update of p
+  `);
+  if (!owned) throw notFound();
+  const [clock] = await tx.execute<{ now: string }>(
+    sql`select clock_timestamp()::text as now`,
+  );
+  return { ...owned, now: clock.now };
+}
+
+async function refreshedTicket(actor: string, id: string) {
+  const ticket = await getTicket(actor, id);
+  if (!ticket) throw notFound();
+  return ticket;
+}
+
 export async function thawTicket(
   actor: string,
   id: string,
   reflection: Reflection,
 ) {
   await db().transaction(async (tx) => {
-    const [owned] = await tx
-      .select({ deadline: cooldowns.deadline })
-      .from(participations)
-      .innerJoin(cooldowns, eq(participations.cooldownId, cooldowns.id))
-      .where(and(eq(participations.id, id), eq(participations.actorId, actor)));
-    if (!owned) throw notFound();
-    const [clock] = await tx.execute<{ now: string }>(
-      sql`select clock_timestamp()::text as now`,
-    );
-    if (Date.parse(owned.deadline) > Date.parse(clock.now)) {
+    const owned = await ownedParticipation(tx, actor, id);
+    if (
+      !owned.endedEarlyAt &&
+      Date.parse(owned.deadline) > Date.parse(owned.now)
+    )
       throw new RequestError(
         409,
         "STILL_ON_ICE",
         "This ticket is still on ice.",
       );
-    }
+
     await tx
       .insert(decisions)
-      .values({
-        participationId: id,
-        reflection,
-        revealedAt: clock.now,
-      })
-      .onConflictDoNothing();
+      .values({ participationId: id, reflection, revealedAt: owned.now })
+      .onConflictDoUpdate({
+        target: decisions.participationId,
+        set: { reflection, revealedAt: owned.now },
+        setWhere: sql`${decisions.reflection} is null`,
+      });
   });
-  const view = await getTicket(actor, id);
-  if (!view) throw notFound();
-  if (view.state !== "opened")
-    throw new RequestError(409, "STILL_ON_ICE", "This ticket is still on ice.");
-  return view;
+  return refreshedTicket(actor, id);
+}
+
+export const ticketAction = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("endEarly") }),
+  z.strictObject({
+    action: z.literal("adherence"),
+    value: z.enum(adherenceChoices).nullable(),
+  }),
+  z.strictObject({
+    action: z.literal("report"),
+    value: z.enum(reportChoices).nullable(),
+  }),
+  z.strictObject({ action: z.literal("final"), value: z.enum(finalChoices) }),
+]);
+
+export type TicketAction = z.infer<typeof ticketAction>;
+
+export async function updateTicket(
+  actor: string,
+  id: string,
+  input: TicketAction,
+) {
+  await db().transaction(async (tx) => {
+    const owned = await ownedParticipation(tx, actor, id);
+    const active =
+      !owned.endedEarlyAt && Date.parse(owned.now) < Date.parse(owned.deadline);
+    if (input.action === "endEarly") {
+      if (active)
+        await tx
+          .update(participations)
+          .set({ endedEarlyAt: owned.now })
+          .where(eq(participations.id, id));
+      return;
+    }
+
+    if (input.action === "final") {
+      const [updated] = await tx
+        .update(decisions)
+        .set({ final: input.value })
+        .where(
+          and(
+            eq(decisions.participationId, id),
+            sql`${decisions.reflection} is not null`,
+          ),
+        )
+        .returning({ id: decisions.participationId });
+      if (!updated)
+        throw new RequestError(
+          409,
+          "REVEAL_REQUIRED",
+          "Open the ticket before recording a final decision.",
+        );
+      return;
+    }
+    if (input.action === "adherence" && active && input.value === "held")
+      throw new RequestError(
+        409,
+        "STILL_ON_ICE",
+        "Record a held wait once the timer ends.",
+      );
+
+    const values =
+      input.action === "adherence"
+        ? { adherence: input.value }
+        : {
+            reportedAction: input.value,
+            reportedAt: input.value ? owned.now : null,
+          };
+    await tx
+      .insert(decisions)
+      .values({ participationId: id, ...values })
+      .onConflictDoUpdate({
+        target: decisions.participationId,
+        set:
+          input.action === "report"
+            ? {
+                ...values,
+                reportedAt: sql`case when ${decisions.reportedAction} is not distinct from ${input.value} then ${decisions.reportedAt} else ${input.value ? owned.now : null}::timestamptz end`,
+              }
+            : values,
+      });
+  });
+  return refreshedTicket(actor, id);
+}
+
+export async function deleteTicket(actor: string, id: string) {
+  await db().transaction(async (tx) => {
+    const [owned] = await tx
+      .select({ cooldownId: participations.cooldownId })
+      .from(participations)
+      .where(and(eq(participations.id, id), eq(participations.actorId, actor)));
+    if (!owned) throw notFound();
+
+    // Match worker lock order before cascading to observations and chart results.
+    await tx
+      .select({ kind: jobs.kind })
+      .from(jobs)
+      .where(eq(jobs.cooldownId, owned.cooldownId))
+      .orderBy(jobs.kind)
+      .for("update");
+    const [removed] = await tx
+      .delete(cooldowns)
+      .where(eq(cooldowns.id, owned.cooldownId))
+      .returning({ id: cooldowns.id });
+    if (!removed) throw notFound();
+  });
+}
+
+export async function currentMarket(actor: string, id: string) {
+  const ticket = await getTicket(actor, id);
+  if (!ticket) throw notFound();
+  await requireRate("current_market", actor, 6);
+  const sample = await samplePools([ticket.pool], false);
+  const pool = sample.pools.get(ticket.pool);
+  const observation = pool && normalizePool(pool, ticket, sample.fetch);
+  if (!observation)
+    throw new RequestError(
+      503,
+      "POOL_UNAVAILABLE",
+      "The tracked pool is unavailable.",
+    );
+  return observation;
 }

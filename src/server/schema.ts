@@ -13,7 +13,16 @@ import {
   unique,
   uuid,
 } from "drizzle-orm/pg-core";
-import { reflectionChoices, sides, type SearchAsset } from "@/lib/tickets";
+import {
+  adherenceChoices,
+  finalChoices,
+  reflectionChoices,
+  reportChoices,
+  sides,
+  type CandleSeries,
+  type Duration,
+  type SearchAsset,
+} from "@/lib/tickets";
 
 export const app = pgSchema("coldfeet");
 const time = (name: string) =>
@@ -31,6 +40,10 @@ export const timing = app.enum("timing", [
 ]);
 export const activity = app.enum("activity", ["active", "inactive", "unknown"]);
 export const beforeReveal = app.enum("before_reveal", reflectionChoices);
+export const finalDecision = app.enum("final_decision", finalChoices);
+export const adherence = app.enum("adherence", adherenceChoices);
+export const reportedAction = app.enum("reported_action", reportChoices);
+export const jobKind = app.enum("job_kind", ["expiry", "chart"]);
 export const jobState = app.enum("job_state", [
   "pending",
   "leased",
@@ -66,14 +79,16 @@ export const cooldowns = app.table(
     symbol: text().notNull(),
     venue: text(),
     poolCreatedAt: time("pool_created_at"),
+    duration: integer().$type<Duration>().notNull().default(300),
     startsAt: time("starts_at").notNull(),
     deadline: time("deadline").notNull(),
   },
   (t) => [
     index().on(t.deadline),
     check(
-      "five_minute_window",
-      sql`${t.deadline} = ${t.startsAt} + interval '5 minutes'`,
+      "supported_window",
+      sql`${t.duration} in (300, 900, 3600, 86400)
+        and ${t.deadline} = ${t.startsAt} + ${t.duration} * interval '1 second'`,
     ),
   ],
 );
@@ -92,10 +107,17 @@ export const participations = app.table(
     side: intent().notNull(),
     reason: text().notNull(),
     note: text(),
+    amount: numeric(),
+    endedEarlyAt: time("ended_early_at"),
   },
   (t) => [
     unique().on(t.cooldownId, t.actorId),
-    index().on(t.actorId, t.joinedAt),
+    index().on(t.actorId, t.joinedAt, t.id),
+    check(
+      "valid_intended_amount",
+      sql`${t.amount} > 0 and ${t.amount} < 1000000000`,
+    ),
+    check("valid_early_end", sql`${t.endedEarlyAt} >= ${t.joinedAt}`),
   ],
 );
 
@@ -153,20 +175,49 @@ export const resolutions = app.table(
   ],
 );
 
-export const decisions = app.table("decisions", {
-  participationId: uuid("participation_id")
+export const decisions = app.table(
+  "decisions",
+  {
+    participationId: uuid("participation_id")
+      .primaryKey()
+      .references(() => participations.id, { onDelete: "cascade" }),
+    reflection: beforeReveal(),
+    revealedAt: time("revealed_at"),
+    final: finalDecision(),
+    adherence: adherence(),
+    reportedAction: reportedAction("reported_action"),
+    reportedAt: time("reported_at"),
+  },
+  (t) => [
+    check(
+      "reflection_pair",
+      sql`(${t.reflection} is null) = (${t.revealedAt} is null)`,
+    ),
+    check(
+      "final_requires_reveal",
+      sql`${t.final} is null or ${t.revealedAt} is not null`,
+    ),
+    check(
+      "reported_trade_pair",
+      sql`(${t.reportedAction} is null) = (${t.reportedAt} is null)`,
+    ),
+  ],
+);
+
+export const charts = app.table("charts", {
+  cooldownId: uuid("cooldown_id")
     .primaryKey()
-    .references(() => participations.id, { onDelete: "cascade" }),
-  reflection: beforeReveal().notNull(),
-  revealedAt: time("revealed_at").notNull(),
+    .references(() => cooldowns.id, { onDelete: "cascade" }),
+  series: jsonb().$type<CandleSeries>(),
 });
 
 export const jobs = app.table(
   "jobs",
   {
     cooldownId: uuid("cooldown_id")
-      .primaryKey()
+      .notNull()
       .references(() => cooldowns.id, { onDelete: "cascade" }),
+    kind: jobKind().notNull().default("expiry"),
     runAt: time("run_at").notNull(),
     state: jobState().notNull().default("pending"),
     attempts: integer().notNull().default(0),
@@ -176,6 +227,7 @@ export const jobs = app.table(
     lastError: text("last_error"),
   },
   (t) => [
+    primaryKey({ columns: [t.cooldownId, t.kind] }),
     index("jobs_pending")
       .on(t.runAt)
       .where(sql`${t.state} = 'pending'`),

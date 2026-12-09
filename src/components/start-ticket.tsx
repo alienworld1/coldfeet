@@ -1,10 +1,19 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowRight, ChevronDown, Search, Timer } from "lucide-react";
+import { ArrowRight, ChevronDown, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { money, shortAddress } from "@/lib/format";
-import { reasons, sides, type SearchAsset, type Side } from "@/lib/tickets";
+import { money, percent, shortAddress } from "@/lib/format";
+import {
+  durationLabels,
+  durations,
+  reasons,
+  sides,
+  validIntendedAmount,
+  type Duration,
+  type SearchAsset,
+  type Side,
+} from "@/lib/tickets";
 import { Attribution, MarketDetails, TicketPaper } from "./ticket-paper";
 import { HoldButton } from "./hold-button";
 import { ClientError, responseJson } from "./http-client";
@@ -199,12 +208,17 @@ function Compose({
   const [side, setSide] = useState<Side>("buy");
   const [chosen, setChosen] = useState<Partial<Record<Side, string>>>({});
   const [note, setNote] = useState("");
+  const [amount, setAmount] = useState("");
+  const [duration, setDuration] = useState<Duration>(900);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{
     message: string;
     reselect: boolean;
   } | null>(null);
   const form = useRef<HTMLFormElement>(null);
+  const context = useRef<HTMLDetailsElement>(null);
+  const amountInput = useRef<HTMLInputElement>(null);
+  const [amountError, setAmountError] = useState(false);
   const request = useRef<{ input: string; key: string } | null>(null);
   const inFlight = useRef(false);
   const reason = chosen[side];
@@ -212,10 +226,23 @@ function Compose({
   async function freeze(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (inFlight.current || !reason) return;
+    if (amount.trim() && !validIntendedAmount(amount.trim())) {
+      if (context.current) context.current.open = true;
+      amountInput.current?.focus();
+      setAmountError(true);
+      return;
+    }
     inFlight.current = true;
     setBusy(true);
     setError(null);
-    const details = { offer: asset.offer, side, reason, note };
+    const details = {
+      offer: asset.offer,
+      side,
+      reason,
+      note,
+      amount: amount.trim() || null,
+      duration,
+    };
     const input = JSON.stringify(details);
     if (request.current?.input !== input)
       request.current = { input, key: crypto.randomUUID() };
@@ -293,9 +320,26 @@ function Compose({
             ))}
           </div>
         </fieldset>
-        <details className="context">
+        <fieldset disabled={busy}>
+          <legend className="label">Cooldown</legend>
+          <div className="grid grid-cols-2 gap-2 min-[400px]:grid-cols-4">
+            {durations.map((option) => (
+              <label className="choice" key={option}>
+                <input
+                  type="radio"
+                  name="duration"
+                  value={option}
+                  checked={duration === option}
+                  onChange={() => setDuration(option)}
+                />
+                {durationLabels[option]}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <details ref={context} className="context">
           <summary>
-            <ChevronDown size={15} aria-hidden="true" /> Add a private note
+            <ChevronDown size={15} aria-hidden="true" /> Private context
           </summary>
           <label className="label" htmlFor="note">
             Note (optional)
@@ -309,11 +353,38 @@ function Compose({
             disabled={busy}
             onChange={(event) => setNote(event.target.value)}
           />
+          <label className="label" htmlFor="amount">
+            Approximate amount in USD (optional)
+          </label>
+          <input
+            id="amount"
+            name="amount"
+            className="w-full rounded-lg border border-[var(--control-border)] bg-surface p-3"
+            type="text"
+            inputMode="decimal"
+            maxLength={12}
+            ref={amountInput}
+            aria-invalid={amountError}
+            aria-describedby={
+              amountError ? "amount-help amount-error" : "amount-help"
+            }
+            value={amount}
+            disabled={busy}
+            onChange={(event) => {
+              setAmount(event.target.value);
+              setAmountError(false);
+            }}
+          />
+          <p className="micro mt-1" id="amount-help">
+            For your own context. Use up to two decimal places.
+          </p>
+          {amountError && (
+            <p id="amount-error" className="notice" role="alert">
+              Enter an amount from $0.01 to $999,999,999.99.
+            </p>
+          )}
         </details>
         <div className="freeze-controls">
-          <p className="flex items-center gap-2">
-            <Timer size={17} aria-hidden="true" /> 5-minute cooldown
-          </p>
           <HoldButton
             disabled={busy}
             submit={() => form.current?.requestSubmit()}
@@ -343,9 +414,26 @@ function Compose({
           )}
         </div>
       </form>
-      <TicketPaper asset={asset} side={side} reason={reason} state="draft">
+      <TicketPaper
+        asset={asset}
+        side={side}
+        reason={reason}
+        note={note.trim()}
+        amount={validIntendedAmount(amount.trim()) ? amount.trim() : null}
+        state="draft"
+      >
         <p className="label">Reference price</p>
         <p className="reading">{money(asset.preview.price)}</p>
+        {(asset.change1h ?? asset.change24h) !== undefined && (
+          <p className="time-detail flex flex-wrap gap-3">
+            {asset.change1h !== undefined && (
+              <span>1h {percent(asset.change1h)}</span>
+            )}
+            {asset.change24h !== undefined && (
+              <span>24h {percent(asset.change24h)}</span>
+            )}
+          </p>
+        )}
         <MarketDetails asset={asset} observation={asset.preview} />
         <Attribution />
       </TicketPaper>

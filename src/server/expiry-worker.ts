@@ -29,8 +29,8 @@ export async function claimExpiry() {
     with available as (
       select j.cooldown_id
       from coldfeet.jobs j
-      where (j.state = 'pending' and j.run_at <= statement_timestamp())
-         or (j.state = 'leased' and j.lease_until <= statement_timestamp())
+      where j.kind = 'expiry' and ((j.state = 'pending' and j.run_at <= statement_timestamp())
+         or (j.state = 'leased' and j.lease_until <= statement_timestamp()))
       order by j.run_at, j.cooldown_id
       limit 20
       for update of j skip locked
@@ -38,7 +38,7 @@ export async function claimExpiry() {
       update coldfeet.jobs j
       set state = 'leased', attempts = least(j.attempts + 1, 5),
         lease_token = ${token}, lease_until = clock_timestamp() + interval '90 seconds'
-      from available where j.cooldown_id = available.cooldown_id
+      from available where j.cooldown_id = available.cooldown_id and j.kind = 'expiry'
       returning j.cooldown_id, j.attempts, j.first_failed_at::text, j.lease_token
     )
     select claimed.*, c.deadline::text, c.mint, c.pool, c.pool_side,
@@ -86,6 +86,7 @@ export async function finishExpiry(job: ExpiryJob, outcome: Outcome) {
       .where(
         and(
           eq(jobs.cooldownId, job.cooldown_id),
+          eq(jobs.kind, "expiry"),
           eq(jobs.state, "leased"),
           eq(jobs.leaseToken, job.lease_token),
         ),
@@ -131,7 +132,9 @@ export async function finishExpiry(job: ExpiryJob, outcome: Outcome) {
           leaseToken: null,
           leaseUntil: null,
         })
-        .where(eq(jobs.cooldownId, job.cooldown_id));
+        .where(
+          and(eq(jobs.cooldownId, job.cooldown_id), eq(jobs.kind, "expiry")),
+        );
       return { state: "retry", timing: null };
     }
 
@@ -162,7 +165,9 @@ export async function finishExpiry(job: ExpiryJob, outcome: Outcome) {
         leaseToken: null,
         leaseUntil: null,
       })
-      .where(eq(jobs.cooldownId, job.cooldown_id));
+      .where(
+        and(eq(jobs.cooldownId, job.cooldown_id), eq(jobs.kind, "expiry")),
+      );
     return { state: "complete", timing };
   });
   if (!result) return false;

@@ -1,26 +1,32 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Snowflake } from "lucide-react";
+import { ArrowLeft, ArrowRight, ExternalLink, Snowflake } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  adherenceChoices,
   countdownSeconds,
+  durationLabels,
+  finalChoices,
+  finalLabels,
+  reportChoices,
   reflectionLabels,
-  type MarketAttempt,
   type Reflection,
   type TicketView,
 } from "@/lib/tickets";
-import { clockLabel, money, percent } from "@/lib/format";
+import { clockLabel, money } from "@/lib/format";
 import {
   Attribution,
   LocalTime,
   MarketDetails,
   TicketPaper,
-  activityLabel,
 } from "./ticket-paper";
 import { ClientError, responseJson } from "./http-client";
+import type { TicketAction } from "@/server/ticket-service";
+import { ConfirmAction } from "./confirm-action";
+import { CurrentMarket, TicketResult } from "./ticket-market";
 
-const pendingDelays = [5000, 10_000, 20_000];
+const pendingDelays = [5000, 10_000, 20_000, 30_000, 45_000, 60_000, 60_000];
 
 export function TicketJourney({ initial }: { initial: TicketView }) {
   const [ticket, setTicket] = useState(initial);
@@ -28,17 +34,26 @@ export function TicketJourney({ initial }: { initial: TicketView }) {
     countdownSeconds(initial.deadline, Date.parse(initial.serverNow)),
   );
   const [reflecting, setReflecting] = useState(false);
+  const [deleted, setDeleted] = useState(false);
+  const deletedHeading = useRef<HTMLHeadingElement>(null);
   const [submitting, setSubmitting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [saved, setSaved] = useState("");
   const sync = useRef<{ server: number; browser: number } | null>(null);
   const current = useRef<AbortController | null>(null);
   const sending = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const ticketPath = `/api/tickets/${initial.id}`;
   const opened = ticket.state === "opened";
-  const pending = opened && ticket.result === null;
-  const active = ticket.state === "active";
+  const pending =
+    !deleted &&
+    opened &&
+    (ticket.result === null || ticket.chart.status === "pending");
+  const active = !deleted && ticket.state === "active";
+  const awaitingThaw =
+    ticket.state === "ready" || ticket.state === "ended_early";
+  const endedEarly = ticket.endedEarlyAt !== null;
 
   const accept = useCallback((view: TicketView) => {
     sync.current = {
@@ -69,7 +84,11 @@ export function TicketJourney({ initial }: { initial: TicketView }) {
           }),
         );
         if (!abort.signal.aborted) accept(view);
-        return view.state === "opened" && view.result !== null;
+        return (
+          view.state === "opened" &&
+          view.result !== null &&
+          view.chart.status !== "pending"
+        );
       } catch (err) {
         if (!abort.signal.aborted && manual)
           setError(
@@ -152,33 +171,77 @@ export function TicketJourney({ initial }: { initial: TicketView }) {
     if (reflecting) heading.current?.focus();
   }, [reflecting, opened]);
 
-  async function reveal(reflection: Reflection) {
+  useEffect(() => {
+    if (deleted) deletedHeading.current?.focus();
+  }, [deleted]);
+
+  async function mutate(
+    path: string,
+    method: "POST" | "PATCH" | "DELETE",
+    data?: object,
+  ) {
     if (sending.current) return;
     sending.current = true;
     current.current?.abort();
     setSubmitting(true);
     setError("");
+    setSaved("");
     try {
-      const view = await responseJson<TicketView>(
-        await fetch(`${ticketPath}/thaw`, {
-          method: "POST",
+      const response = await fetch(`${ticketPath}${path}`, {
+        method,
+        ...(data && {
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ reflection }),
-          signal: AbortSignal.timeout(10_000),
+          body: JSON.stringify(data),
         }),
-      );
-      accept(view);
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (method === "DELETE") {
+        if (!response.ok) await responseJson(response);
+        setDeleted(true);
+      } else {
+        const view = await responseJson<TicketView>(response);
+        accept(view);
+        if (method === "PATCH") {
+          setSaved(
+            data && "action" in data && data.action === "endEarly"
+              ? view.endedEarlyAt
+                ? "Wait ended early."
+                : "Your wait is already over."
+              : "Saved.",
+          );
+        }
+      }
     } catch (err) {
       setError(
         err instanceof ClientError
           ? err.message
-          : "Couldn't open this ticket. Try again.",
+          : "Couldn't confirm the change. Try again.",
       );
     } finally {
       sending.current = false;
       setSubmitting(false);
     }
   }
+
+  function reveal(reflection: Reflection) {
+    void mutate("/thaw", "POST", { reflection });
+  }
+
+  function update(input: TicketAction) {
+    void mutate("", "PATCH", input);
+  }
+
+  if (deleted)
+    return (
+      <main className="shell message-page" id="main">
+        <h1 ref={deletedHeading} tabIndex={-1}>
+          Ticket deleted
+        </h1>
+        <Link className="action action-primary" href="/record">
+          My Record
+        </Link>
+      </main>
+    );
 
   return (
     <main className="shell ticket-page" id="main">
@@ -190,14 +253,21 @@ export function TicketJourney({ initial }: { initial: TicketView }) {
         asset={ticket}
         side={ticket.side}
         reason={ticket.reason}
-        note={active ? null : ticket.note}
+        note={ticket.note}
+        amount={ticket.amount}
+        endedEarly={endedEarly}
         state={reflecting && !opened ? "reflection" : ticket.state}
       >
         {active && (
           <>
-            <p className="label">Time left</p>
-            <p role="timer" className="countdown">
-              {clockLabel(seconds)}
+            <p className="label">{durationLabels[ticket.duration]} cooldown</p>
+            <p
+              role="timer"
+              aria-label="Time left"
+              className="countdown"
+              data-hours={ticket.duration >= 3600}
+            >
+              {clockLabel(seconds, ticket.duration >= 3600)}
             </p>
             <p className="time-detail">
               Ready at <LocalTime value={ticket.deadline} />
@@ -219,11 +289,13 @@ export function TicketJourney({ initial }: { initial: TicketView }) {
             )}
           </>
         )}
-        {ticket.state === "ready" && !reflecting && (
+        {awaitingThaw && !reflecting && (
           <>
-            <h3 className="section-heading">Your wait is over.</h3>
+            <h3 className="section-heading">
+              {endedEarly ? "You ended this wait early." : "Your wait is over."}
+            </h3>
             <p className="time-detail">
-              Ended <LocalTime value={ticket.deadline} />
+              Ended <LocalTime value={ticket.endedEarlyAt ?? ticket.deadline} />
             </p>
             <button
               type="button"
@@ -234,7 +306,7 @@ export function TicketJourney({ initial }: { initial: TicketView }) {
             </button>
           </>
         )}
-        {ticket.state === "ready" && reflecting && (
+        {awaitingThaw && reflecting && (
           <>
             <h3 ref={heading} tabIndex={-1} className="section-heading">
               Well? Still want it?
@@ -268,17 +340,49 @@ export function TicketJourney({ initial }: { initial: TicketView }) {
             <h3 ref={heading} tabIndex={-1} className="section-heading">
               Market result
             </h3>
-            {ticket.reflection !== "skip" && (
-              <p className="time-detail">
-                Before opening:{" "}
-                {reflectionLabels[ticket.side][ticket.reflection]}
-              </p>
-            )}
-            <Result
+            <p className="time-detail">
+              Before opening ·{" "}
+              {ticket.reflection === "skip"
+                ? "Skipped"
+                : reflectionLabels[ticket.side][ticket.reflection]}
+            </p>
+            <TicketResult
               ticket={ticket}
               refresh={() => refresh(true)}
               refreshing={refreshing}
             />
+            <section className="mt-5 space-y-2 border-t border-[var(--border)] pt-4">
+              <h3 className="font-semibold">What will you do?</h3>
+              <div
+                aria-label="Final decision"
+                className="flex flex-wrap gap-2"
+                role="group"
+              >
+                {finalChoices.map((choice) => (
+                  <button
+                    key={choice}
+                    className="action action-secondary text-sm"
+                    type="button"
+                    disabled={submitting}
+                    aria-pressed={ticket.final === choice}
+                    onClick={() => update({ action: "final", value: choice })}
+                  >
+                    {finalLabels[ticket.side][choice]}
+                  </button>
+                ))}
+              </div>
+              {ticket.final === "proceed" && (
+                <a
+                  className="text-action"
+                  href="https://jup.ag/swap"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Open in Jupiter <ExternalLink size={15} aria-hidden="true" />
+                  <span className="sr-only"> (opens in a new tab)</span>
+                </a>
+              )}
+            </section>
           </>
         )}
         {error && (
@@ -295,134 +399,90 @@ export function TicketJourney({ initial }: { initial: TicketView }) {
             <MarketDetails asset={ticket} observation={ticket.start} />
           </>
         )}
+        {active && <CurrentMarket path={ticketPath} />}
+        <section
+          className="mt-4 grid gap-3 border-t border-[var(--border)] pt-4"
+          aria-label="Self-report"
+        >
+          <label className="grid gap-1 text-sm font-semibold">
+            Did you stick with it?
+            <select
+              className="action action-secondary bg-surface text-left"
+              value={ticket.adherence ?? ""}
+              disabled={submitting}
+              onChange={(event) =>
+                update({
+                  action: "adherence",
+                  value:
+                    adherenceChoices.find(
+                      (choice) => choice === event.target.value,
+                    ) ?? null,
+                })
+              }
+            >
+              <option value="">No answer</option>
+              {adherenceChoices.map((choice) => (
+                <option
+                  key={choice}
+                  value={choice}
+                  disabled={active && choice === "held"}
+                >
+                  {choice === "held" ? "Held" : "Caved"}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-1 text-sm font-semibold">
+            {active ? "Report an early trade" : "Report a trade"}
+            <select
+              className="action action-secondary bg-surface text-left"
+              value={ticket.reportedAction ?? ""}
+              disabled={submitting}
+              onChange={(event) =>
+                update({
+                  action: "report",
+                  value:
+                    reportChoices.find(
+                      (choice) => choice === event.target.value,
+                    ) ?? null,
+                })
+              }
+            >
+              <option value="">No report</option>
+              {reportChoices.map((choice) => (
+                <option key={choice} value={choice}>
+                  {choice === "bought" ? "I bought" : "I sold"}
+                </option>
+              ))}
+            </select>
+          </label>
+          {ticket.reportedAt && (
+            <p className="time-detail">
+              Reported <LocalTime value={ticket.reportedAt} />
+            </p>
+          )}
+        </section>
+        <p className="sr-only" role="status">
+          {saved}
+        </p>
         <Attribution />
       </TicketPaper>
-    </main>
-  );
-}
-
-function Result({
-  ticket,
-  refresh,
-  refreshing,
-}: {
-  ticket: Extract<TicketView, { state: "opened" }>;
-  refresh: () => void;
-  refreshing: boolean;
-}) {
-  const result = ticket.result;
-  const expiry = result?.expiry;
-  const timingLabel =
-    result &&
-    {
-      on_time: "On-time sample",
-      late: "Sampled after the deadline",
-      missing: "Expiry price unavailable",
-      failed: "Expiry request failed",
-    }[result.timing];
-  let headline =
-    result?.change != null
-      ? percent(result.change)
-      : "Price change unavailable";
-  if (!result) headline = "Expiry sample pending";
-
-  return (
-    <div className="market-result">
-      <p className="result-reading" role="status">
-        {headline}
-      </p>
-      {result && (
-        <p className="result-quality">
-          {timingLabel}
-          {expiry?.freshness === "stale" && " · Stale provider data"}
-        </p>
-      )}
-      {!result && (
-        <button
-          type="button"
-          className="text-action"
-          onClick={refresh}
-          disabled={refreshing}
-        >
-          {refreshing ? "Checking sample…" : "Refresh result"}
-        </button>
-      )}
-      <dl className="measurements deadline">
-        <div>
-          <dt>Scheduled expiry</dt>
-          <dd>
-            <LocalTime value={ticket.deadline} />
-          </dd>
-        </div>
-      </dl>
-      <div className="observation-grid">
-        <Observation heading="Start" observation={ticket.start} />
-        <Observation
-          heading="Expiry"
-          observation={expiry ?? null}
-          pending={!result}
+      <div className="mx-auto mt-4 flex w-full max-w-[440px] flex-wrap justify-between gap-x-4">
+        {active && seconds > 0 && (
+          <ConfirmAction
+            label="End wait early"
+            description="The wait will end now. Your ticket stays in My Record and market data will still use the original deadline."
+            disabled={submitting}
+            onConfirm={() => update({ action: "endEarly" })}
+          />
+        )}
+        <ConfirmAction
+          label="Delete ticket"
+          description="This permanently removes the ticket and its private details from My Record."
+          disabled={submitting}
+          onConfirm={() => void mutate("", "DELETE")}
         />
       </div>
-      {result?.reserveChange != null && (
-        <p className="time-detail">
-          Change in tracked USD reserve{" "}
-          <strong>{money(result.reserveChange)}</strong>
-        </p>
-      )}
-      <MarketDetails asset={ticket} observation={ticket.start} />
-    </div>
-  );
-}
-
-function Observation({
-  heading,
-  observation,
-  pending = false,
-}: {
-  heading: string;
-  observation: MarketAttempt | null;
-  pending?: boolean;
-}) {
-  return (
-    <section className="observation">
-      <h4 className="label">{heading}</h4>
-      <p className="reading">
-        {pending ? "Pending" : money(observation?.price ?? null)}
-      </p>
-      <dl className="measurements">
-        <div>
-          <dt>Fetched</dt>
-          <dd>
-            {observation?.fetchedAt ? (
-              <LocalTime value={observation.fetchedAt} />
-            ) : (
-              "Unavailable"
-            )}
-          </dd>
-        </div>
-        <div>
-          <dt>Provider freshness</dt>
-          <dd className="capitalize">
-            {observation?.freshness ?? "Unavailable"}
-          </dd>
-        </div>
-        {observation?.providerAt && (
-          <div>
-            <dt>Provider timestamp</dt>
-            <dd>
-              <LocalTime value={observation.providerAt} />
-            </dd>
-          </div>
-        )}
-        <div>
-          <dt>USD reserve</dt>
-          <dd>{money(observation?.reserve ?? null)}</dd>
-        </div>
-        <div>
-          <dt>Past hour</dt>
-          <dd>{activityLabel(observation?.activity ?? "unknown")}</dd>
-        </div>
-      </dl>
-    </section>
+    </main>
   );
 }

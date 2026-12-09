@@ -68,11 +68,7 @@ export default async function Home() {
                     {ticket.side === "buy" ? "Almost bought" : "Almost sold"}
                   </span>
                   <span className="returning-state">
-                    {ticket.revealed
-                      ? "Opened"
-                      : ticket.ready
-                        ? "Ready to thaw"
-                        : "On ice"}
+                    {ticket.ready ? "Ready to thaw" : "On ice"}
                   </span>
                   <ArrowRight size={17} aria-hidden="true" />
                 </Link>

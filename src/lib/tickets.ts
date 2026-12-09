@@ -37,7 +37,50 @@ export const reflectionLabels = {
   },
 };
 
-export const FIVE_MINUTES = 300;
+export const durations = [300, 900, 3600, 86400] as const;
+export type Duration = (typeof durations)[number];
+export const FIVE_MINUTES = durations[0];
+export const durationLabels: Record<Duration, string> = {
+  300: "5m",
+  900: "15m",
+  3600: "1h",
+  86400: "24h",
+};
+
+export const finalChoices = ["pass", "thinking", "proceed"] as const;
+export type FinalDecision = (typeof finalChoices)[number];
+export const finalLabels = {
+  buy: {
+    pass: "Pass",
+    thinking: "Still considering",
+    proceed: "Intend to buy",
+  },
+  sell: {
+    pass: "Keep",
+    thinking: "Still considering",
+    proceed: "Intend to sell",
+  },
+};
+export const adherenceChoices = ["held", "caved"] as const;
+export type Adherence = (typeof adherenceChoices)[number];
+export const reportChoices = ["bought", "sold"] as const;
+export type ReportedAction = (typeof reportChoices)[number];
+
+export function validIntendedAmount(value: string) {
+  return (
+    /^(?:0|[1-9]\d{0,8})(?:\.\d{1,2})?$/.test(value) && /[1-9]/.test(value)
+  );
+}
+
+export function intentLabel(side: Side) {
+  return side === "buy" ? "Almost bought" : "Almost sold";
+}
+
+export function movement(change: string | null) {
+  if (change === null) return "unavailable";
+  if (/^-?0(?:\.0+)?$/.test(change)) return "unchanged";
+  return change.startsWith("-") ? "lower" : "higher";
+}
 export type PoolSide = "base" | "quote";
 export type Freshness = "fresh" | "stale" | "unknown";
 export type Timing = "on_time" | "late" | "missing" | "failed";
@@ -63,16 +106,30 @@ export type MarketAttempt = {
   cacheAgeSeconds: number | null;
 };
 
-export type SearchAsset = Asset & { preview: MarketAttempt };
-export type TicketSummary = {
-  id: string;
-  symbol: string;
-  side: Side;
-  deadline: string;
-  revealed: boolean;
+export type SearchAsset = Asset & {
+  preview: MarketAttempt;
+  change1h?: string;
+  change24h?: string;
+};
+export type Candle = {
+  startsAtMs: number;
+  high: string;
+  low: string;
+  close: string;
 };
 
-type MarketResult = {
+export type CandleSeries = {
+  intervalMinutes: 1 | 15;
+  candles: Candle[];
+  expected: number;
+  fetchedAt: string;
+  extrema: { high: Candle; low: Candle } | null;
+};
+
+export type ChartResult =
+  { status: "pending" | "failed" } | { status: "ready"; series: CandleSeries };
+
+export type MarketResult = {
   timing: Timing;
   expiry: MarketAttempt | null;
   change: string | null;
@@ -84,16 +141,24 @@ export type TicketView = Asset & {
   side: Side;
   reason: string;
   note: string | null;
+  amount: string | null;
+  duration: Duration;
   startsAt: string;
   deadline: string;
+  endedEarlyAt: string | null;
   serverNow: string;
   start: MarketAttempt;
+  adherence: Adherence | null;
+  reportedAction: ReportedAction | null;
+  reportedAt: string | null;
 } & (
-    | { state: "active" | "ready" }
+    | { state: "active" | "ready" | "ended_early" }
     | {
         state: "opened";
         reflection: Reflection;
+        final: FinalDecision | null;
         result: MarketResult | null;
+        chart: ChartResult;
       }
   );
 

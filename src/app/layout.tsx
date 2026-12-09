@@ -43,7 +43,12 @@ export default async function RootLayout({
             >
               <Mascot small className="size-9" /> coldfeet
             </Link>
-            <ThemeControl />
+            <div className="flex items-center gap-3 sm:gap-5">
+              <Link className="text-action" href="/record" prefetch={false}>
+                My Record
+              </Link>
+              <ThemeControl />
+            </div>
           </div>
         </header>
         {children}

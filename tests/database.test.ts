@@ -5,7 +5,15 @@ import postgres from "postgres";
 import { randomUUID } from "node:crypto";
 import { db } from "@/server/db";
 import { actors } from "@/server/schema";
-import { freezeTicket, getTicket, thawTicket } from "@/server/ticket-service";
+import {
+  deleteTicket,
+  freezeTicket,
+  getTicket,
+  thawTicket,
+  updateTicket,
+} from "@/server/ticket-service";
+import { claimCharts, finishChart } from "@/server/chart-worker";
+import { getRecord } from "@/server/record-service";
 import { issueOffer } from "@/server/offer";
 import {
   claimExpiry,
@@ -116,10 +124,9 @@ describe.skipIf(!testUrl)("isolated PostgreSQL ticket lifecycle", () => {
   async function backdate(id: string, lagSeconds = 1) {
     const [window] =
       await testSql`select cooldown_id from coldfeet.participations where id = ${id}`;
-    const delta = lagSeconds + 300;
-    await testSql`update coldfeet.cooldowns set starts_at = now() - ${delta} * interval '1 second',
+    await testSql`update coldfeet.cooldowns set starts_at = now() - (duration + ${lagSeconds}) * interval '1 second',
       deadline = now() - ${lagSeconds} * interval '1 second' where id = ${window.cooldown_id}`;
-    await testSql`update coldfeet.jobs set run_at = now() - interval '1 second' where cooldown_id = ${window.cooldown_id}`;
+    await testSql`update coldfeet.jobs set run_at = now() - interval '1 second' where cooldown_id = ${window.cooldown_id} and kind = 'expiry'`;
     return window.cooldown_id;
   }
 
@@ -155,7 +162,7 @@ describe.skipIf(!testUrl)("isolated PostgreSQL ticket lifecycle", () => {
     const [counts] =
       await testSql`select (select count(*)::int from coldfeet.jobs) as jobs,
       (select count(*)::int from coldfeet.observations) as observations, (select count(*)::int from coldfeet.participations) as participations`;
-    expect(counts).toEqual({ jobs: 1, observations: 1, participations: 1 });
+    expect(counts).toEqual({ jobs: 2, observations: 1, participations: 1 });
   });
 
   it("leaves no partial ticket when a price is unusable or the job insert fails", async () => {
@@ -182,7 +189,7 @@ describe.skipIf(!testUrl)("isolated PostgreSQL ticket lifecycle", () => {
     const batches = await Promise.all([claimExpiry(), claimExpiry()]);
     const [old] = batches.flat();
     expect(batches.flat()).toHaveLength(1);
-    await testSql`update coldfeet.jobs set lease_until = now() - interval '1 second' where cooldown_id = ${window}`;
+    await testSql`update coldfeet.jobs set lease_until = now() - interval '1 second' where cooldown_id = ${window} and kind = 'expiry'`;
     expect(
       await finishExpiry(old, {
         observation: expiry(),
@@ -243,10 +250,10 @@ describe.skipIf(!testUrl)("isolated PostgreSQL ticket lifecycle", () => {
       result: null,
     });
     const [lease] =
-      await testSql`select state, extract(epoch from run_at - now()) as wait from coldfeet.jobs where cooldown_id = ${window}`;
+      await testSql`select state, extract(epoch from run_at - now()) as wait from coldfeet.jobs where cooldown_id = ${window} and kind = 'expiry'`;
     expect(lease.state).toBe("pending");
     expect(Number(lease.wait)).toBeGreaterThan(29);
-    await testSql`update coldfeet.jobs set run_at = now() - interval '1 second' where cooldown_id = ${window}`;
+    await testSql`update coldfeet.jobs set run_at = now() - interval '1 second' where cooldown_id = ${window} and kind = 'expiry'`;
     vi.mocked(samplePools).mockResolvedValueOnce(sample("99"));
     await runExpiryWorker();
     expect(await getTicket(stranger, id)).toMatchObject({
@@ -279,5 +286,145 @@ describe.skipIf(!testUrl)("isolated PostgreSQL ticket lifecycle", () => {
       },
     });
     expect(await claimExpiry()).toHaveLength(0);
+  });
+
+  it("keeps early exit, reports, skip and final decisions independent", async () => {
+    vi.mocked(samplePools).mockResolvedValueOnce(sample());
+    const { id } = await freezeTicket(owner, {
+      ...payload(),
+      side: "sell",
+      reason: "It's tanking.",
+      amount: "12.34",
+      duration: 86400,
+    });
+    const active = await getTicket(owner, id);
+    expect(active).toMatchObject({
+      state: "active",
+      amount: "12.34",
+      duration: 86400,
+    });
+    await expect(
+      updateTicket(owner, id, { action: "final", value: "pass" }),
+    ).rejects.toMatchObject({ status: 409 });
+    const report = await updateTicket(owner, id, {
+      action: "report",
+      value: "sold",
+    });
+    expect(report).toMatchObject({
+      state: "active",
+      adherence: null,
+      reportedAction: "sold",
+      endedEarlyAt: null,
+    });
+    expect(
+      await updateTicket(owner, id, { action: "report", value: "sold" }),
+    ).toMatchObject({ reportedAt: report.reportedAt });
+    await updateTicket(owner, id, { action: "adherence", value: "caved" });
+    const ended = await updateTicket(owner, id, { action: "endEarly" });
+    expect(ended).toMatchObject({
+      state: "ended_early",
+      deadline: active?.deadline,
+      adherence: "caved",
+    });
+    expect(ended.endedEarlyAt).not.toBeNull();
+    expect(ended).not.toHaveProperty("chart");
+    expect(await thawTicket(owner, id, "skip")).toMatchObject({
+      state: "opened",
+      reflection: "skip",
+      final: null,
+    });
+    expect(
+      await updateTicket(owner, id, { action: "final", value: "proceed" }),
+    ).toMatchObject({
+      reflection: "skip",
+      final: "proceed",
+      adherence: "caved",
+      reportedAction: "sold",
+      chart: { status: "pending" },
+    });
+    expect(
+      await deleteTicket(stranger, id).catch((error: unknown) => error),
+    ).toMatchObject({ status: 404 });
+    expect(await getRecord(stranger)).not.toMatchObject({
+      tickets: expect.arrayContaining([expect.objectContaining({ id })]),
+    });
+    expect((await getRecord(owner)).summary).toMatchObject({
+      windowLabel: "Mixed durations",
+      reported: 1,
+      caved: 1,
+      decisions: { sell: { proceed: 1, total: 1 } },
+    });
+  });
+
+  it("retains a partial chart on a failed retry and refuses a write after deletion", async () => {
+    vi.mocked(samplePools).mockResolvedValueOnce(sample());
+    const { id } = await freezeTicket(owner, { ...payload(), duration: 3600 });
+    const cooldown = await backdate(id, 120);
+    await testSql`update coldfeet.jobs set run_at = now() - interval '1 second' where cooldown_id = ${cooldown} and kind = 'chart'`;
+    const [old] = await claimCharts();
+    expect(old.cooldown_id).toBe(cooldown);
+    expect(
+      await finishChart(
+        old,
+        {
+          candles: [],
+          expected: 59,
+          intervalMinutes: 1,
+          fetchedAt: new Date().toISOString(),
+          extrema: null,
+        },
+        null,
+      ),
+    ).toBe(true);
+    await testSql`update coldfeet.jobs set run_at = now() - interval '1 second' where cooldown_id = ${cooldown} and kind = 'chart'`;
+    const [retry] = await claimCharts();
+    expect(await finishChart(old, null, new MarketError("timeout"))).toBe(
+      false,
+    );
+    expect(await finishChart(retry, null, new MarketError("upstream"))).toBe(
+      true,
+    );
+    expect(await getTicket(owner, id)).not.toHaveProperty("chart");
+    expect(await thawTicket(owner, id, "pass")).toMatchObject({
+      chart: { status: "ready", series: { expected: 59 } },
+    });
+    const [expiryLease] = await claimExpiry();
+    await deleteTicket(owner, id);
+    expect(
+      await finishExpiry(expiryLease, {
+        observation: expiry(),
+        code: null,
+        retryable: false,
+      }),
+    ).toBe(false);
+    expect(await finishChart(retry, null, new MarketError("timeout"))).toBe(
+      false,
+    );
+    expect(await getTicket(owner, id)).toBeNull();
+    const removed =
+      await testSql`select (select count(*) from coldfeet.jobs where cooldown_id = ${cooldown})::int as jobs,
+      (select count(*) from coldfeet.charts where cooldown_id = ${cooldown})::int as charts`;
+    expect(removed[0]).toEqual({ jobs: 0, charts: 0 });
+  });
+
+  it("keeps summaries over the whole record while paginating newest-first", async () => {
+    await testSql`with windows as (
+        insert into coldfeet.cooldowns (mint,pool,pool_side,name,symbol,starts_at,deadline)
+        select ${asset.mint},${asset.pool},'base','Solana','SOL',now(),now()+interval '5 minutes'
+        from generate_series(1, 21)
+        returning id
+      )
+      insert into coldfeet.participations (cooldown_id, actor_id, joined_at, side, reason)
+      select id, ${owner}, date_trunc('milliseconds', now()), 'buy', 'It''s pumping.' from windows`;
+    const recent = await getRecord(owner);
+    const cursor = recent.tickets.at(-1);
+    if (!cursor) throw new Error("Missing record cursor");
+    const older = await getRecord(owner, cursor);
+    expect(recent.tickets).toHaveLength(20);
+    expect(recent.hasMore).toBe(true);
+    expect(older.hasMore).toBe(false);
+    expect(older.summary).toEqual(recent.summary);
+    const ids = [...recent.tickets, ...older.tickets].map(({ id }) => id);
+    expect(new Set(ids).size).toBe(recent.summary.total);
   });
 });

@@ -240,9 +240,6 @@
   .freeze-controls {
     @apply grid gap-2;
   }
-  .freeze-controls > p:first-child {
-    @apply mb-1 text-sm font-semibold;
-  }
   .action {
     @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-lg px-4 py-2 text-center text-base font-semibold;
   }
@@ -509,4 +506,28 @@
     animation-duration: 0s !important;
     transition-duration: 0s !important;
   }
+}
+
+.confirmation {
+  @apply fixed m-auto w-[calc(100%-2rem)] max-w-[25rem] rounded-xl bg-surface p-5 text-foreground;
+  border: 1px solid var(--control-border);
+}
+.confirmation:modal,
+.confirmation::backdrop {
+  overscroll-behavior: contain;
+}
+.confirmation::backdrop {
+  background: rgb(11 25 41 / 55%);
+}
+.countdown[data-hours="true"] {
+  @apply text-[clamp(2.1rem,10vw,4.2rem)];
+}
+.compose:has(.hold-button[data-holding="true"]) .ticket-paper {
+  border-top-color: var(--ice-edge);
+  transition: border-top-color 1s linear;
+}
+
+.action[aria-pressed="true"] {
+  color: var(--primary-foreground);
+  background: var(--primary);
 }

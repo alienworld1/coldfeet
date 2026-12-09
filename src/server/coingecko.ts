@@ -1,6 +1,7 @@
 import "server-only";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { db } from "./db";
+import { chartQuery, normalizeChart, type ChartWindow } from "./chart-facts";
 import { marketKey } from "./config";
 import {
   type FetchFacts,
@@ -37,13 +38,15 @@ function retryAfter(header: string | null) {
   return Number.isFinite(delay) ? Math.max(0, delay) : null;
 }
 
-async function fetchPools(
-  kind: "search" | "snapshot",
-  reference: string,
+async function marketFetch(
+  kind: "search" | "snapshot" | "chart",
+  url: URL,
   scheduled = false,
-  page = 1,
 ) {
-  const budget = scheduled ? "expiry" : "interactive";
+  // Limit charts within the scheduled budget so they leave capacity for expiry sampling.
+  if (kind === "chart" && !(await takeRate("coingecko", "chart", 12)))
+    throw new MarketError("budget", 60_000);
+  const budget = scheduled || kind === "chart" ? "expiry" : "interactive";
   if (!(await takeRate("coingecko", budget, 60)))
     throw new MarketError("budget", 60_000);
   let key: string;
@@ -51,20 +54,6 @@ async function fetchPools(
     key = marketKey();
   } catch {
     throw new MarketError("unauthorized");
-  }
-  const url = new URL(
-    kind === "search"
-      ? "/api/v3/onchain/search/pools"
-      : `/api/v3/onchain/networks/solana/pools/multi/${reference}`,
-    "https://pro-api.coingecko.com",
-  );
-  if (kind === "search") {
-    url.search = new URLSearchParams({
-      network: "solana",
-      query: reference,
-      include: "base_token,quote_token,dex",
-      page: String(page),
-    }).toString();
   }
   const requestedAt = new Date().toISOString();
   let response: Response;
@@ -119,6 +108,31 @@ async function fetchPools(
     cacheControl: response.headers.get("cache-control")?.slice(0, 160) ?? null,
     cacheAgeSeconds: rawAge,
   };
+  return { payload, fetchFacts };
+}
+
+const marketOrigin = "https://pro-api.coingecko.com";
+async function fetchPools(
+  kind: "search" | "snapshot",
+  reference: string,
+  scheduled = false,
+  page = 1,
+) {
+  const url = new URL(
+    kind === "search"
+      ? "/api/v3/onchain/search/pools"
+      : `/api/v3/onchain/networks/solana/pools/multi/${reference}`,
+    marketOrigin,
+  );
+  if (kind === "search") {
+    url.search = new URLSearchParams({
+      network: "solana",
+      query: reference,
+      include: "base_token,quote_token,dex",
+      page: String(page),
+    }).toString();
+  }
+  const { payload, fetchFacts } = await marketFetch(kind, url, scheduled);
   const parsed = poolEnvelope.safeParse(payload);
   if (!parsed.success) throw new MarketError("contract");
   if (
@@ -192,4 +206,16 @@ export async function samplePools(addresses: string[], scheduled: boolean) {
     ),
     fetch: response.fetch,
   };
+}
+
+export async function sampleChart(window: ChartWindow) {
+  const url = new URL(
+    `/api/v3/onchain/networks/solana/pools/${window.pool}/ohlcv/minute`,
+    marketOrigin,
+  );
+  url.search = chartQuery(window).params.toString();
+  const { payload, fetchFacts } = await marketFetch("chart", url);
+  const series = normalizeChart(payload, window, fetchFacts.fetchedAt);
+  if (!series) throw new MarketError("contract");
+  return series;
 }
