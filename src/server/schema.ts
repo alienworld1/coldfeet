@@ -373,6 +373,11 @@ export const marketCache = app.table("market_cache", {
   expiresAt: time("expires_at").notNull(),
 });
 
+export const providerBackoff = app.table("provider_backoff", {
+  provider: text().primaryKey(),
+  resumeAt: time("resume_at").notNull(),
+});
+
 export const iceboxes = app.table(
   "iceboxes",
   {

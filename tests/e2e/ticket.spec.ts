@@ -85,7 +85,7 @@ test("guest freezes once, closes the browser, then returns and thaws", async ({
       page
         .getByRole("form", { name: "What were you about to do?" })
         .getByRole("alert"),
-    ).toContainText("Couldn't confirm the Freeze");
+    ).toContainText("Couldn't confirm your ticket.");
     await expect(page.getByLabel("Note (optional)")).toHaveValue(
       "Take another look after five minutes.",
     );

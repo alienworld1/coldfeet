@@ -10,7 +10,7 @@ import {
   selectAssets,
   WRAPPED_SOL,
 } from "./market-facts";
-import { marketCache } from "./schema";
+import { marketCache, providerBackoff } from "./schema";
 import { takeRate } from "./rate-limit";
 
 export class MarketError extends Error {
@@ -32,10 +32,43 @@ export class MarketError extends Error {
 
 export function retryAfter(header: string | null) {
   if (!header) return null;
-  const delay = /^\d+$/.test(header)
+  const delay = /^\d{1,9}$/.test(header)
     ? Number(header) * 1000
     : Date.parse(header) - Date.now();
   return Number.isFinite(delay) ? Math.max(0, delay) : null;
+}
+
+const provider = "coingecko";
+
+async function requireProviderReady() {
+  const [pause] = await db()
+    .select({
+      remainingMs:
+        sql<number>`ceil(extract(epoch from (${providerBackoff.resumeAt} - statement_timestamp())) * 1000)::bigint`.mapWith(
+          Number,
+        ),
+    })
+    .from(providerBackoff)
+    .where(
+      and(
+        eq(providerBackoff.provider, provider),
+        gt(providerBackoff.resumeAt, sql`statement_timestamp()`),
+      ),
+    );
+  if (pause) throw new MarketError("budget", pause.remainingMs);
+}
+
+async function pauseProvider(delayMs: number) {
+  const resumeAt = sql`statement_timestamp() + ${delayMs}::double precision * interval '1 millisecond'`;
+  await db()
+    .insert(providerBackoff)
+    .values({ provider, resumeAt })
+    .onConflictDoUpdate({
+      target: providerBackoff.provider,
+      set: {
+        resumeAt: sql`greatest(${providerBackoff.resumeAt}, excluded.resume_at)`,
+      },
+    });
 }
 
 async function marketFetch(
@@ -43,6 +76,7 @@ async function marketFetch(
   url: URL,
   scheduled = false,
 ) {
+  await requireProviderReady();
   // Limit charts within the scheduled budget so they leave capacity for expiry sampling.
   if (kind === "chart" && !(await takeRate("coingecko", "chart", 12)))
     throw new MarketError("budget", 60_000);
@@ -80,11 +114,6 @@ async function marketFetch(
         latencyMs: Date.now() - Date.parse(requestedAt),
       }),
     );
-    if (response.status === 429)
-      throw new MarketError(
-        "budget",
-        retryAfter(response.headers.get("retry-after")),
-      );
     if (response.status >= 500)
       throw new MarketError(
         "upstream",
@@ -92,8 +121,10 @@ async function marketFetch(
       );
     if ([401, 403].includes(response.status))
       throw new MarketError("unauthorized");
-    if (!response.ok) throw new MarketError("contract");
-    payload = await response.json();
+    if (response.status !== 429) {
+      if (!response.ok) throw new MarketError("contract");
+      payload = await response.json();
+    }
   } catch (error) {
     if (error instanceof MarketError) throw error;
     if (error instanceof SyntaxError) throw new MarketError("contract");
@@ -106,6 +137,11 @@ async function marketFetch(
       }),
     );
     throw new MarketError("timeout");
+  }
+  if (response.status === 429) {
+    const delayMs = retryAfter(response.headers.get("retry-after")) ?? 60_000;
+    await pauseProvider(delayMs);
+    throw new MarketError("budget", delayMs);
   }
   const age = response.headers.get("age");
   const rawAge = age && /^\d{1,9}$/.test(age) ? Number(age) : null;

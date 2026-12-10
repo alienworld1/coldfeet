@@ -175,6 +175,52 @@ describe.skipIf(!testUrl)("isolated PostgreSQL ticket lifecycle", () => {
     return window.cooldown_id;
   }
 
+  it("shares CoinGecko backoff and preserves the expiry budget when search is capped", async () => {
+    const { samplePools, sampleWalletPage } =
+      await vi.importActual<typeof import("@/server/coingecko")>(
+        "@/server/coingecko",
+      );
+    const fetchProvider = vi.fn(async () => Response.json({ data: [] }));
+    const endpointArgs = [asset.mint, new URLSearchParams()] as const;
+    vi.stubGlobal("fetch", fetchProvider);
+    vi.stubEnv("COINGECKO_API_KEY", "isolated-fixture-key");
+    try {
+      fetchProvider.mockResolvedValueOnce(
+        new Response(null, { status: 429, headers: { "Retry-After": "90" } }),
+      );
+      await expect(sampleWalletPage(...endpointArgs)).rejects.toMatchObject({
+        code: "budget",
+        retryAfterMs: 90_000,
+      });
+      await expect(samplePools([asset.pool], true)).rejects.toMatchObject({
+        code: "budget",
+        retryAfterMs: expect.any(Number),
+      });
+      await expect(samplePools([asset.pool], false)).rejects.toMatchObject({
+        code: "budget",
+      });
+      expect(fetchProvider).toHaveBeenCalledTimes(1);
+
+      await testSql`update coldfeet.provider_backoff set resume_at = now() - interval '1 second' where provider = 'coingecko'`;
+      await testSql`insert into coldfeet.rate_buckets (scope, key, minute, count)
+        select 'coingecko', 'interactive', floor(extract(epoch from now()) / 60)::integer + minutes.ahead, 60
+        from generate_series(0, 1) as minutes(ahead)
+        on conflict (scope, key, minute) do update set count = excluded.count`;
+      await expect(samplePools([asset.pool], false)).rejects.toMatchObject({
+        code: "budget",
+      });
+      await expect(samplePools([asset.pool], true)).resolves.toMatchObject({
+        pools: new Map(),
+      });
+      expect(fetchProvider).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      await testSql`delete from coldfeet.provider_backoff`;
+      await testSql`delete from coldfeet.rate_buckets where scope = 'coingecko'`;
+    }
+  });
+
   it("commits a single ticket and job across concurrent retries and isolates the owner", async () => {
     vi.mocked(samplePools).mockResolvedValue(sample());
     const input = payload();

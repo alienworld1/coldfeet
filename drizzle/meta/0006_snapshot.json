@@ -1,0 +1,2133 @@
+{
+  "id": "bb8279e5-0820-4d5e-b98f-861f2e7275c6",
+  "prevId": "8717d690-3568-4ca8-9d88-a65d90f24c8d",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "coldfeet.actors": {
+      "name": "actors",
+      "schema": "coldfeet",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "last_active_at": {
+          "name": "last_active_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "coldfeet.charts": {
+      "name": "charts",
+      "schema": "coldfeet",
+      "columns": {
+        "cooldown_id": {
+          "name": "cooldown_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "series": {
+          "name": "series",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "charts_cooldown_id_cooldowns_id_fk": {
+          "name": "charts_cooldown_id_cooldowns_id_fk",
+          "tableFrom": "charts",
+          "tableTo": "cooldowns",
+          "schemaTo": "coldfeet",
+          "columnsFrom": ["cooldown_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "coldfeet.cooldowns": {
+      "name": "cooldowns",
+      "schema": "coldfeet",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "mint": {
+          "name": "mint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pool": {
+          "name": "pool",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pool_side": {
+          "name": "pool_side",
+          "type": "pool_side",
+          "typeSchema": "coldfeet",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "symbol": {
+          "name": "symbol",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "venue": {
+          "name": "venue",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pool_created_at": {
+          "name": "pool_created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "duration": {
+          "name": "duration",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 300
+        },
+        "starts_at": {
+          "name": "starts_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "deadline": {
+          "name": "deadline",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "cooldowns_deadline_index": {
+          "name": "cooldowns_deadline_index",
+          "columns": [
+            {
+              "expression": "deadline",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "supported_window": {
+          "name": "supported_window",
+          "value": "\"coldfeet\".\"cooldowns\".\"duration\" in (300, 900, 3600, 86400)\n        and \"coldfeet\".\"cooldowns\".\"deadline\" = \"coldfeet\".\"cooldowns\".\"starts_at\" + \"coldfeet\".\"cooldowns\".\"duration\" * interval '1 second'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "coldfeet.decisions": {
+      "name": "decisions",
+      "schema": "coldfeet",
+      "columns": {
+        "participation_id": {
+          "name": "participation_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "reflection": {
+          "name": "reflection",
+          "type": "before_reveal",
+          "typeSchema": "coldfeet",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revealed_at": {
+          "name": "revealed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "final": {
+          "name": "final",
+          "type": "final_decision",
+          "typeSchema": "coldfeet",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "adherence": {
+          "name": "adherence",
+          "type": "adherence",
+          "typeSchema": "coldfeet",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reported_action": {
+          "name": "reported_action",
+          "type": "reported_action",
+          "typeSchema": "coldfeet",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reported_at": {
+          "name": "reported_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "decisions_participation_id_participations_id_fk": {
+          "name": "decisions_participation_id_participations_id_fk",
+          "tableFrom": "decisions",
+          "tableTo": "participations",
+          "schemaTo": "coldfeet",
+          "columnsFrom": ["participation_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "reflection_pair": {
+          "name": "reflection_pair",
+          "value": "(\"coldfeet\".\"decisions\".\"reflection\" is null) = (\"coldfeet\".\"decisions\".\"revealed_at\" is null)"
+        },
+        "final_requires_reveal": {
+          "name": "final_requires_reveal",
+          "value": "\"coldfeet\".\"decisions\".\"final\" is null or \"coldfeet\".\"decisions\".\"revealed_at\" is not null"
+        },
+        "reported_trade_pair": {
+          "name": "reported_trade_pair",
+          "value": "(\"coldfeet\".\"decisions\".\"reported_action\" is null) = (\"coldfeet\".\"decisions\".\"reported_at\" is null)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "coldfeet.evidence_checks": {
+      "name": "evidence_checks",
+      "schema": "coldfeet",
+      "columns": {
+        "participation_id": {
+          "name": "participation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sequence": {
+          "name": "sequence",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "address": {
+          "name": "address",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "side": {
+          "name": "side",
+          "type": "intent",
+          "typeSchema": "coldfeet",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "starts_at": {
+          "name": "starts_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ends_at": {
+          "name": "ends_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "evidence_outcome",
+          "typeSchema": "coldfeet",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "effective_outcome": {
+          "name": "effective_outcome",
+          "type": "evidence_outcome",
+          "typeSchema": "coldfeet",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "correction": {
+          "name": "correction",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "scan": {
+          "name": "scan",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "evidence_checks_participation_id_participations_id_fk": {
+          "name": "evidence_checks_participation_id_participations_id_fk",
+          "tableFrom": "evidence_checks",
+          "tableTo": "participations",
+          "schemaTo": "coldfeet",
+          "columnsFrom": ["participation_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "evidence_checks_participation_id_sequence_pk": {
+          "name": "evidence_checks_participation_id_sequence_pk",
+          "columns": ["participation_id", "sequence"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "evidence_check_sequence": {
+          "name": "evidence_check_sequence",
+          "value": "\"coldfeet\".\"evidence_checks\".\"sequence\" between 1 and 3"
+        },
+        "evidence_check_interval": {
+          "name": "evidence_check_interval",
+          "value": "\"coldfeet\".\"evidence_checks\".\"starts_at\" <= \"coldfeet\".\"evidence_checks\".\"ends_at\""
+        },
+        "evidence_check_correction": {
+          "name": "evidence_check_correction",
+          "value": "\"coldfeet\".\"evidence_checks\".\"correction\" in ('found_on_recheck', 'index_changed')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "coldfeet.freeze_requests": {
+      "name": "freeze_requests",
+      "schema": "coldfeet",
+      "columns": {
+        "actor_id": {
+          "name": "actor_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key": {
+          "name": "key",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "request_hash": {
+          "name": "request_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "participation_id": {
+          "name": "participation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "freeze_requests_participation_id_index": {
+          "name": "freeze_requests_participation_id_index",
+          "columns": [
+            {
+              "expression": "participation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "freeze_requests_actor_id_actors_id_fk": {
+          "name": "freeze_requests_actor_id_actors_id_fk",
+          "tableFrom": "freeze_requests",
+          "tableTo": "actors",
+          "schemaTo": "coldfeet",
+          "columnsFrom": ["actor_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "freeze_requests_participation_id_participations_id_fk": {
+          "name": "freeze_requests_participation_id_participations_id_fk",
+          "tableFrom": "freeze_requests",
+          "tableTo": "participations",
+          "schemaTo": "coldfeet",
+          "columnsFrom": ["participation_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "freeze_requests_actor_id_key_pk": {
+          "name": "freeze_requests_actor_id_key_pk",
+          "columns": ["actor_id", "key"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "coldfeet.icebox_departures": {
+      "name": "icebox_departures",
+      "schema": "coldfeet",
+      "columns": {
+        "cooldown_id": {
+          "name": "cooldown_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor_id": {
+          "name": "actor_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "icebox_departures_actor_id_index": {
+          "name": "icebox_departures_actor_id_index",
+          "columns": [
+            {
+              "expression": "actor_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "icebox_departures_cooldown_id_iceboxes_cooldown_id_fk": {
+          "name": "icebox_departures_cooldown_id_iceboxes_cooldown_id_fk",
+          "tableFrom": "icebox_departures",
+          "tableTo": "iceboxes",
+          "schemaTo": "coldfeet",
+          "columnsFrom": ["cooldown_id"],
+          "columnsTo": ["cooldown_id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "icebox_departures_actor_id_actors_id_fk": {
+          "name": "icebox_departures_actor_id_actors_id_fk",
+          "tableFrom": "icebox_departures",
+          "tableTo": "actors",
+          "schemaTo": "coldfeet",
+          "columnsFrom": ["actor_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "icebox_departures_cooldown_id_actor_id_pk": {
+          "name": "icebox_departures_cooldown_id_actor_id_pk",
+          "columns": ["cooldown_id", "actor_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "coldfeet.iceboxes": {
+      "name": "iceboxes",
+      "schema": "coldfeet",
+      "columns": {
+        "cooldown_id": {
+          "name": "cooldown_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "share_id": {
+          "name": "share_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "creator_id": {
+          "name": "creator_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "creation_key": {
+          "name": "creation_key",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason_summary": {
+          "name": "reason_summary",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "iceboxes_cooldown_id_cooldowns_id_fk": {
+          "name": "iceboxes_cooldown_id_cooldowns_id_fk",
+          "tableFrom": "iceboxes",
+          "tableTo": "cooldowns",
+          "schemaTo": "coldfeet",
+          "columnsFrom": ["cooldown_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "iceboxes_creator_id_actors_id_fk": {
+          "name": "iceboxes_creator_id_actors_id_fk",
+          "tableFrom": "iceboxes",
+          "tableTo": "actors",
+          "schemaTo": "coldfeet",
+          "columnsFrom": ["creator_id"],
+          "columnsTo": ["id"],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "iceboxes_share_id_unique": {
+          "name": "iceboxes_share_id_unique",
+          "nullsNotDistinct": false,
+          "columns": ["share_id"]
+        },
+        "iceboxes_creator_id_creation_key_unique": {
+          "name": "iceboxes_creator_id_creation_key_unique",
+          "nullsNotDistinct": false,
+          "columns": ["creator_id", "creation_key"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "coldfeet.jobs": {
+      "name": "jobs",
+      "schema": "coldfeet",
+      "columns": {
+        "cooldown_id": {
+          "name": "cooldown_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "job_kind",
+          "typeSchema": "coldfeet",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'expiry'"
+        },
+        "run_at": {
+          "name": "run_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "job_state",
+          "typeSchema": "coldfeet",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "first_failed_at": {
+          "name": "first_failed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lease_token": {
+          "name": "lease_token",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lease_until": {
+          "name": "lease_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_error": {
+          "name": "last_error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "jobs_pending": {
+          "name": "jobs_pending",
+          "columns": [
+            {
+              "expression": "run_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"coldfeet\".\"jobs\".\"state\" = 'pending'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "jobs_leased": {
+          "name": "jobs_leased",
+          "columns": [
+            {
+              "expression": "lease_until",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"coldfeet\".\"jobs\".\"state\" = 'leased'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "jobs_cooldown_id_cooldowns_id_fk": {
+          "name": "jobs_cooldown_id_cooldowns_id_fk",
+          "tableFrom": "jobs",
+          "tableTo": "cooldowns",
+          "schemaTo": "coldfeet",
+          "columnsFrom": ["cooldown_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "jobs_cooldown_id_kind_pk": {
+          "name": "jobs_cooldown_id_kind_pk",
+          "columns": ["cooldown_id", "kind"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "job_lease_state": {
+          "name": "job_lease_state",
+          "value": "(\"coldfeet\".\"jobs\".\"state\" = 'leased' AND \"coldfeet\".\"jobs\".\"lease_token\" IS NOT NULL AND \"coldfeet\".\"jobs\".\"lease_until\" IS NOT NULL)\n      OR (\"coldfeet\".\"jobs\".\"state\" <> 'leased' AND \"coldfeet\".\"jobs\".\"lease_token\" IS NULL AND \"coldfeet\".\"jobs\".\"lease_until\" IS NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "coldfeet.link_challenges": {
+      "name": "link_challenges",
+      "schema": "coldfeet",
+      "columns": {
+        "secret_hash": {
+          "name": "secret_hash",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "purpose": {
+          "name": "purpose",
+          "type": "link_purpose",
+          "typeSchema": "coldfeet",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor_id": {
+          "name": "actor_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "session_hash": {
+          "name": "session_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "telegram_user_id": {
+          "name": "telegram_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "confirmed_at": {
+          "name": "confirmed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "consumed_at": {
+          "name": "consumed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "destination": {
+          "name": "destination",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "link_challenges_expires_at_index": {
+          "name": "link_challenges_expires_at_index",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "link_challenges_session_hash_index": {
+          "name": "link_challenges_session_hash_index",
+          "columns": [
+            {
+              "expression": "session_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "link_challenges_actor_id_index": {
+          "name": "link_challenges_actor_id_index",
+          "columns": [
+            {
+              "expression": "actor_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "link_challenges_actor_id_actors_id_fk": {
+          "name": "link_challenges_actor_id_actors_id_fk",
+          "tableFrom": "link_challenges",
+          "tableTo": "actors",
+          "schemaTo": "coldfeet",
+          "columnsFrom": ["actor_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "link_challenges_session_hash_sessions_token_hash_fk": {
+          "name": "link_challenges_session_hash_sessions_token_hash_fk",
+          "tableFrom": "link_challenges",
+          "tableTo": "sessions",
+          "schemaTo": "coldfeet",
+          "columnsFrom": ["session_hash"],
+          "columnsTo": ["token_hash"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "link_challenges_id_unique": {
+          "name": "link_challenges_id_unique",
+          "nullsNotDistinct": false,
+          "columns": ["id"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "link_purpose_scope": {
+          "name": "link_purpose_scope",
+          "value": "(\"coldfeet\".\"link_challenges\".\"purpose\" = 'connect' and \"coldfeet\".\"link_challenges\".\"session_hash\" is not null)\n      or (\"coldfeet\".\"link_challenges\".\"purpose\" = 'access' and \"coldfeet\".\"link_challenges\".\"session_hash\" is null and \"coldfeet\".\"link_challenges\".\"telegram_user_id\" is not null)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "coldfeet.market_cache": {
+      "name": "market_cache",
+      "schema": "coldfeet",
+      "columns": {
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "assets": {
+          "name": "assets",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "coldfeet.observations": {
+      "name": "observations",
+      "schema": "coldfeet",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "cooldown_id": {
+          "name": "cooldown_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "phase": {
+          "name": "phase",
+          "type": "phase",
+          "typeSchema": "coldfeet",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attempt": {
+          "name": "attempt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "requested_at": {
+          "name": "requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fetched_at": {
+          "name": "fetched_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "provider_at": {
+          "name": "provider_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "freshness": {
+          "name": "freshness",
+          "type": "freshness",
+          "typeSchema": "coldfeet",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "price": {
+          "name": "price",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reserve": {
+          "name": "reserve",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "activity": {
+          "name": "activity",
+          "type": "activity",
+          "typeSchema": "coldfeet",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cache_control": {
+          "name": "cache_control",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cache_age_seconds": {
+          "name": "cache_age_seconds",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error_code": {
+          "name": "error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "observations_cooldown_id_cooldowns_id_fk": {
+          "name": "observations_cooldown_id_cooldowns_id_fk",
+          "tableFrom": "observations",
+          "tableTo": "cooldowns",
+          "schemaTo": "coldfeet",
+          "columnsFrom": ["cooldown_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "observations_cooldown_id_phase_attempt_unique": {
+          "name": "observations_cooldown_id_phase_attempt_unique",
+          "nullsNotDistinct": false,
+          "columns": ["cooldown_id", "phase", "attempt"]
+        },
+        "observations_cooldown_id_id_unique": {
+          "name": "observations_cooldown_id_id_unique",
+          "nullsNotDistinct": false,
+          "columns": ["cooldown_id", "id"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "observation_attempt_range": {
+          "name": "observation_attempt_range",
+          "value": "(\"coldfeet\".\"observations\".\"phase\" = 'start' AND \"coldfeet\".\"observations\".\"attempt\" = 0) OR (\"coldfeet\".\"observations\".\"phase\" = 'expiry' AND \"coldfeet\".\"observations\".\"attempt\" BETWEEN 1 AND 5)"
+        },
+        "valid_observation_price": {
+          "name": "valid_observation_price",
+          "value": "\"coldfeet\".\"observations\".\"price\" > 0 OR \"coldfeet\".\"observations\".\"price\" IS NULL"
+        },
+        "valid_observation_reserve": {
+          "name": "valid_observation_reserve",
+          "value": "\"coldfeet\".\"observations\".\"reserve\" >= 0 OR \"coldfeet\".\"observations\".\"reserve\" IS NULL"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "coldfeet.participations": {
+      "name": "participations",
+      "schema": "coldfeet",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "cooldown_id": {
+          "name": "cooldown_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor_id": {
+          "name": "actor_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "joined_at": {
+          "name": "joined_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "side": {
+          "name": "side",
+          "type": "intent",
+          "typeSchema": "coldfeet",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount": {
+          "name": "amount",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "monitored_address": {
+          "name": "monitored_address",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ended_early_at": {
+          "name": "ended_early_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "share_reason": {
+          "name": "share_reason",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        }
+      },
+      "indexes": {
+        "participations_actor_id_joined_at_id_index": {
+          "name": "participations_actor_id_joined_at_id_index",
+          "columns": [
+            {
+              "expression": "actor_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "joined_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "participations_cooldown_id_cooldowns_id_fk": {
+          "name": "participations_cooldown_id_cooldowns_id_fk",
+          "tableFrom": "participations",
+          "tableTo": "cooldowns",
+          "schemaTo": "coldfeet",
+          "columnsFrom": ["cooldown_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "participations_actor_id_actors_id_fk": {
+          "name": "participations_actor_id_actors_id_fk",
+          "tableFrom": "participations",
+          "tableTo": "actors",
+          "schemaTo": "coldfeet",
+          "columnsFrom": ["actor_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "participations_cooldown_id_actor_id_unique": {
+          "name": "participations_cooldown_id_actor_id_unique",
+          "nullsNotDistinct": false,
+          "columns": ["cooldown_id", "actor_id"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "valid_intended_amount": {
+          "name": "valid_intended_amount",
+          "value": "\"coldfeet\".\"participations\".\"amount\" > 0 and \"coldfeet\".\"participations\".\"amount\" < 1000000000"
+        },
+        "valid_monitored_address": {
+          "name": "valid_monitored_address",
+          "value": "\"coldfeet\".\"participations\".\"monitored_address\" ~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$'"
+        },
+        "valid_early_end": {
+          "name": "valid_early_end",
+          "value": "\"coldfeet\".\"participations\".\"ended_early_at\" >= \"coldfeet\".\"participations\".\"joined_at\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "coldfeet.provider_backoff": {
+      "name": "provider_backoff",
+      "schema": "coldfeet",
+      "columns": {
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "resume_at": {
+          "name": "resume_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "coldfeet.publications": {
+      "name": "publications",
+      "schema": "coldfeet",
+      "columns": {
+        "participation_id": {
+          "name": "participation_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "slug": {
+          "name": "slug",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "revision": {
+          "name": "revision",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "include_note": {
+          "name": "include_note",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "include_amount": {
+          "name": "include_amount",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "include_address": {
+          "name": "include_address",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "include_signature": {
+          "name": "include_signature",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "blind_consent": {
+          "name": "blind_consent",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "published_at": {
+          "name": "published_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "withdrawn_at": {
+          "name": "withdrawn_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "publications_participation_id_participations_id_fk": {
+          "name": "publications_participation_id_participations_id_fk",
+          "tableFrom": "publications",
+          "tableTo": "participations",
+          "schemaTo": "coldfeet",
+          "columnsFrom": ["participation_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "publications_slug_unique": {
+          "name": "publications_slug_unique",
+          "nullsNotDistinct": false,
+          "columns": ["slug"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "coldfeet.rate_buckets": {
+      "name": "rate_buckets",
+      "schema": "coldfeet",
+      "columns": {
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "minute": {
+          "name": "minute",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "count": {
+          "name": "count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "rate_buckets_minute_index": {
+          "name": "rate_buckets_minute_index",
+          "columns": [
+            {
+              "expression": "minute",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "rate_buckets_scope_key_minute_pk": {
+          "name": "rate_buckets_scope_key_minute_pk",
+          "columns": ["scope", "key", "minute"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "coldfeet.resolutions": {
+      "name": "resolutions",
+      "schema": "coldfeet",
+      "columns": {
+        "cooldown_id": {
+          "name": "cooldown_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "observation_id": {
+          "name": "observation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "timing": {
+          "name": "timing",
+          "type": "timing",
+          "typeSchema": "coldfeet",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "change": {
+          "name": "change",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reserve_change": {
+          "name": "reserve_change",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "resolutions_cooldown_id_cooldowns_id_fk": {
+          "name": "resolutions_cooldown_id_cooldowns_id_fk",
+          "tableFrom": "resolutions",
+          "tableTo": "cooldowns",
+          "schemaTo": "coldfeet",
+          "columnsFrom": ["cooldown_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "resolutions_cooldown_id_observation_id_observations_cooldown_id_id_fk": {
+          "name": "resolutions_cooldown_id_observation_id_observations_cooldown_id_id_fk",
+          "tableFrom": "resolutions",
+          "tableTo": "observations",
+          "schemaTo": "coldfeet",
+          "columnsFrom": ["cooldown_id", "observation_id"],
+          "columnsTo": ["cooldown_id", "id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "coldfeet.sessions": {
+      "name": "sessions",
+      "schema": "coldfeet",
+      "columns": {
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "actor_id": {
+          "name": "actor_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_used_at": {
+          "name": "last_used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "sessions_actor_id_index": {
+          "name": "sessions_actor_id_index",
+          "columns": [
+            {
+              "expression": "actor_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sessions_expires_at_index": {
+          "name": "sessions_expires_at_index",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "sessions_actor_id_actors_id_fk": {
+          "name": "sessions_actor_id_actors_id_fk",
+          "tableFrom": "sessions",
+          "tableTo": "actors",
+          "schemaTo": "coldfeet",
+          "columnsFrom": ["actor_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "coldfeet.telegram_cards": {
+      "name": "telegram_cards",
+      "schema": "coldfeet",
+      "columns": {
+        "cooldown_id": {
+          "name": "cooldown_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "chat_id": {
+          "name": "chat_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "thread_id": {
+          "name": "thread_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "message_id": {
+          "name": "message_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "state": {
+          "name": "state",
+          "type": "card_state",
+          "typeSchema": "coldfeet",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'unsent'"
+        },
+        "desired_version": {
+          "name": "desired_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "rendered_version": {
+          "name": "rendered_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "finalized": {
+          "name": "finalized",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "run_at": {
+          "name": "run_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "lease_token": {
+          "name": "lease_token",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lease_until": {
+          "name": "lease_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        }
+      },
+      "indexes": {
+        "telegram_cards_due": {
+          "name": "telegram_cards_due",
+          "columns": [
+            {
+              "expression": "run_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"coldfeet\".\"telegram_cards\".\"state\" in ('unsent', 'sending', 'sent') and \"coldfeet\".\"telegram_cards\".\"desired_version\" > \"coldfeet\".\"telegram_cards\".\"rendered_version\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "telegram_cards_cooldown_id_iceboxes_cooldown_id_fk": {
+          "name": "telegram_cards_cooldown_id_iceboxes_cooldown_id_fk",
+          "tableFrom": "telegram_cards",
+          "tableTo": "iceboxes",
+          "schemaTo": "coldfeet",
+          "columnsFrom": ["cooldown_id"],
+          "columnsTo": ["cooldown_id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "coldfeet.telegram_identities": {
+      "name": "telegram_identities",
+      "schema": "coldfeet",
+      "columns": {
+        "telegram_user_id": {
+          "name": "telegram_user_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "actor_id": {
+          "name": "actor_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "telegram_identities_actor_id_actors_id_fk": {
+          "name": "telegram_identities_actor_id_actors_id_fk",
+          "tableFrom": "telegram_identities",
+          "tableTo": "actors",
+          "schemaTo": "coldfeet",
+          "columnsFrom": ["actor_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "telegram_identities_actor_id_unique": {
+          "name": "telegram_identities_actor_id_unique",
+          "nullsNotDistinct": false,
+          "columns": ["actor_id"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "coldfeet.telegram_selections": {
+      "name": "telegram_selections",
+      "schema": "coldfeet",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "update_id": {
+          "name": "update_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "chat_id": {
+          "name": "chat_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sender_id": {
+          "name": "sender_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "options": {
+          "name": "options",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "duration": {
+          "name": "duration",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "selected_index": {
+          "name": "selected_index",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "choice_key": {
+          "name": "choice_key",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "chosen_at": {
+          "name": "chosen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "telegram_selections_expires_at_index": {
+          "name": "telegram_selections_expires_at_index",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "telegram_selections_update_id_telegram_updates_id_fk": {
+          "name": "telegram_selections_update_id_telegram_updates_id_fk",
+          "tableFrom": "telegram_selections",
+          "tableTo": "telegram_updates",
+          "schemaTo": "coldfeet",
+          "columnsFrom": ["update_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "telegram_selections_update_id_unique": {
+          "name": "telegram_selections_update_id_unique",
+          "nullsNotDistinct": false,
+          "columns": ["update_id"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "coldfeet.telegram_updates": {
+      "name": "telegram_updates",
+      "schema": "coldfeet",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "operation_key": {
+          "name": "operation_key",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "callback_id": {
+          "name": "callback_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "payload": {
+          "name": "payload",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "received_at": {
+          "name": "received_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "run_at": {
+          "name": "run_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "state": {
+          "name": "state",
+          "type": "job_state",
+          "typeSchema": "coldfeet",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "lease_token": {
+          "name": "lease_token",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lease_until": {
+          "name": "lease_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        }
+      },
+      "indexes": {
+        "telegram_updates_received_at_index": {
+          "name": "telegram_updates_received_at_index",
+          "columns": [
+            {
+              "expression": "received_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "telegram_updates_pending": {
+          "name": "telegram_updates_pending",
+          "columns": [
+            {
+              "expression": "run_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"coldfeet\".\"telegram_updates\".\"state\" = 'pending'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "telegram_updates_leased": {
+          "name": "telegram_updates_leased",
+          "columns": [
+            {
+              "expression": "lease_until",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"coldfeet\".\"telegram_updates\".\"state\" = 'leased'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "telegram_updates_operation_key_unique": {
+          "name": "telegram_updates_operation_key_unique",
+          "nullsNotDistinct": false,
+          "columns": ["operation_key"]
+        },
+        "telegram_updates_callback_id_unique": {
+          "name": "telegram_updates_callback_id_unique",
+          "nullsNotDistinct": false,
+          "columns": ["callback_id"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "coldfeet.wallet_jobs": {
+      "name": "wallet_jobs",
+      "schema": "coldfeet",
+      "columns": {
+        "participation_id": {
+          "name": "participation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sequence": {
+          "name": "sequence",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "run_at": {
+          "name": "run_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "job_state",
+          "typeSchema": "coldfeet",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "lease_token": {
+          "name": "lease_token",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lease_until": {
+          "name": "lease_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "interruptions": {
+          "name": "interruptions",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "progress": {
+          "name": "progress",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "wallet_jobs_pending": {
+          "name": "wallet_jobs_pending",
+          "columns": [
+            {
+              "expression": "run_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"coldfeet\".\"wallet_jobs\".\"state\" = 'pending'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "wallet_jobs_leased": {
+          "name": "wallet_jobs_leased",
+          "columns": [
+            {
+              "expression": "lease_until",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"coldfeet\".\"wallet_jobs\".\"state\" = 'leased'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "wallet_jobs_participation_id_participations_id_fk": {
+          "name": "wallet_jobs_participation_id_participations_id_fk",
+          "tableFrom": "wallet_jobs",
+          "tableTo": "participations",
+          "schemaTo": "coldfeet",
+          "columnsFrom": ["participation_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "wallet_jobs_participation_id_sequence_pk": {
+          "name": "wallet_jobs_participation_id_sequence_pk",
+          "columns": ["participation_id", "sequence"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "wallet_job_sequence": {
+          "name": "wallet_job_sequence",
+          "value": "\"coldfeet\".\"wallet_jobs\".\"sequence\" between 1 and 3"
+        },
+        "wallet_job_lease_state": {
+          "name": "wallet_job_lease_state",
+          "value": "(\"coldfeet\".\"wallet_jobs\".\"state\" = 'leased' and \"coldfeet\".\"wallet_jobs\".\"lease_token\" is not null and \"coldfeet\".\"wallet_jobs\".\"lease_until\" is not null)\n      or (\"coldfeet\".\"wallet_jobs\".\"state\" <> 'leased' and \"coldfeet\".\"wallet_jobs\".\"lease_token\" is null and \"coldfeet\".\"wallet_jobs\".\"lease_until\" is null)"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {
+    "coldfeet.activity": {
+      "name": "activity",
+      "schema": "coldfeet",
+      "values": ["active", "inactive", "unknown"]
+    },
+    "coldfeet.adherence": {
+      "name": "adherence",
+      "schema": "coldfeet",
+      "values": ["held", "caved"]
+    },
+    "coldfeet.before_reveal": {
+      "name": "before_reveal",
+      "schema": "coldfeet",
+      "values": ["pass", "thinking", "proceed", "skip"]
+    },
+    "coldfeet.card_state": {
+      "name": "card_state",
+      "schema": "coldfeet",
+      "values": ["unsent", "sending", "sent", "unavailable", "uncertain"]
+    },
+    "coldfeet.evidence_outcome": {
+      "name": "evidence_outcome",
+      "schema": "coldfeet",
+      "values": ["found", "none_found", "inconclusive"]
+    },
+    "coldfeet.final_decision": {
+      "name": "final_decision",
+      "schema": "coldfeet",
+      "values": ["pass", "thinking", "proceed"]
+    },
+    "coldfeet.freshness": {
+      "name": "freshness",
+      "schema": "coldfeet",
+      "values": ["fresh", "stale", "unknown"]
+    },
+    "coldfeet.intent": {
+      "name": "intent",
+      "schema": "coldfeet",
+      "values": ["buy", "sell"]
+    },
+    "coldfeet.job_kind": {
+      "name": "job_kind",
+      "schema": "coldfeet",
+      "values": ["expiry", "chart"]
+    },
+    "coldfeet.job_state": {
+      "name": "job_state",
+      "schema": "coldfeet",
+      "values": ["pending", "leased", "complete"]
+    },
+    "coldfeet.link_purpose": {
+      "name": "link_purpose",
+      "schema": "coldfeet",
+      "values": ["connect", "access"]
+    },
+    "coldfeet.phase": {
+      "name": "phase",
+      "schema": "coldfeet",
+      "values": ["start", "expiry"]
+    },
+    "coldfeet.pool_side": {
+      "name": "pool_side",
+      "schema": "coldfeet",
+      "values": ["base", "quote"]
+    },
+    "coldfeet.reported_action": {
+      "name": "reported_action",
+      "schema": "coldfeet",
+      "values": ["bought", "sold"]
+    },
+    "coldfeet.timing": {
+      "name": "timing",
+      "schema": "coldfeet",
+      "values": ["on_time", "late", "missing", "failed"]
+    }
+  },
+  "schemas": {
+    "coldfeet": "coldfeet"
+  },
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

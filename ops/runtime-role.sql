@@ -33,4 +33,6 @@ grant update (update_id, selected_index, choice_key, chosen_at) on coldfeet.tele
 grant update (payload, state, run_at, attempts, lease_token, lease_until) on coldfeet.telegram_updates to coldfeet_app;
 grant update (count) on coldfeet.rate_buckets to coldfeet_app;
 grant update (assets, expires_at) on coldfeet.market_cache to coldfeet_app;
+grant select, insert on coldfeet.provider_backoff to coldfeet_app;
+grant update (resume_at) on coldfeet.provider_backoff to coldfeet_app;
 commit;
