@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type {
@@ -7,7 +8,7 @@ import type {
   PublishedTicket,
 } from "@/lib/sharing";
 import { blindPilotOrder, sharingEnabled } from "./config";
-import { db } from "./db";
+import { db, type Transaction } from "./db";
 import { notFound, RequestError } from "./errors";
 import {
   charts,
@@ -20,13 +21,14 @@ import {
   publications,
   resolutions,
 } from "./schema";
-import type { PublicationInput, PublicationSettings } from "./sharing-input";
+import type { PublicationInput, PublicationState } from "./sharing-input";
 import { ownedParticipation, projectObservation } from "./ticket-service";
 
-function projectSettings(
-  row: typeof publications.$inferSelect,
-): PublicationSettings {
-  return {
+function projectPublication(
+  row?: typeof publications.$inferSelect,
+): PublicationState {
+  if (!row) return { settings: null, revision: null };
+  const settings = {
     slug: row.slug,
     blindConsent: row.blindConsent,
     fields: {
@@ -36,6 +38,10 @@ function projectSettings(
       signature: row.includeSignature,
     },
   };
+  const revision = createHash("sha256")
+    .update(JSON.stringify([settings, row.withdrawnAt]))
+    .digest("hex");
+  return { settings: row.withdrawnAt === null ? settings : null, revision };
 }
 
 export async function publicationSettings(actor: string, id: string) {
@@ -46,14 +52,27 @@ export async function publicationSettings(actor: string, id: string) {
       participations,
       eq(participations.id, publications.participationId),
     )
-    .where(
-      and(
-        eq(participations.actorId, actor),
-        eq(participations.id, id),
-        isNull(publications.withdrawnAt),
-      ),
+    .where(and(eq(participations.actorId, actor), eq(participations.id, id)));
+  return projectPublication(row?.publication);
+}
+
+async function lockedPublication(tx: Transaction, id: string) {
+  // The caller holds the owned participation lock, including when no publication exists.
+  const [row] = await tx
+    .select()
+    .from(publications)
+    .where(eq(publications.participationId, id));
+  return projectPublication(row);
+}
+
+function requireRevision(current: PublicationState, revision: string | null) {
+  if (current.revision !== revision) {
+    throw new RequestError(
+      409,
+      "PUBLICATION_CHANGED",
+      "Sharing changed. Reload this ticket to review the latest settings.",
     );
-  return row ? projectSettings(row.publication) : null;
+  }
 }
 
 export function pilotTicket(id: string) {
@@ -74,6 +93,7 @@ export async function publishTicket(
   }
   return db().transaction(async (tx) => {
     const owned = await ownedParticipation(tx, actor, id);
+    const current = await lockedPublication(tx, id);
     const [settled] = await tx
       .select({ id: decisions.participationId })
       .from(participations)
@@ -97,6 +117,18 @@ export async function publishTicket(
       includeSignature: input.fields.signature,
       blindConsent: input.blindConsent && pilotTicket(id),
     };
+    const settings = current.settings;
+    if (
+      settings &&
+      settings.fields.note === values.includeNote &&
+      settings.fields.amount === values.includeAmount &&
+      settings.fields.address === values.includeAddress &&
+      settings.fields.signature === values.includeSignature &&
+      settings.blindConsent === values.blindConsent
+    ) {
+      return current;
+    }
+    requireRevision(current, input.revision);
     const [published] = await tx
       .insert(publications)
       .values({ participationId: id, ...values })
@@ -110,22 +142,26 @@ export async function publishTicket(
         },
       })
       .returning();
-    return projectSettings(published);
+    return projectPublication(published);
   });
 }
 
-export async function withdrawTicket(actor: string, id: string) {
-  await db().transaction(async (tx) => {
+export async function withdrawTicket(
+  actor: string,
+  id: string,
+  revision: string | null,
+) {
+  return db().transaction(async (tx) => {
     await ownedParticipation(tx, actor, id);
-    await tx
+    const current = await lockedPublication(tx, id);
+    if (!current.settings) return current;
+    requireRevision(current, revision);
+    const [withdrawn] = await tx
       .update(publications)
       .set({ withdrawnAt: sql`clock_timestamp()`, blindConsent: false })
-      .where(
-        and(
-          eq(publications.participationId, id),
-          isNull(publications.withdrawnAt),
-        ),
-      );
+      .where(eq(publications.participationId, id))
+      .returning();
+    return projectPublication(withdrawn);
   });
 }
 

@@ -3,10 +3,7 @@
 import { type FormEvent, useState } from "react";
 import { earlyTradeFacts } from "@/lib/sharing";
 import type { TicketView } from "@/lib/tickets";
-import type {
-  DisclosureMask,
-  PublicationSettings,
-} from "@/server/sharing-input";
+import type { DisclosureMask, PublicationState } from "@/server/sharing-input";
 import { ConfirmAction } from "./confirm-action";
 import { ClientError, responseJson } from "./http-client";
 import { ReceiptPreview } from "./receipt-preview";
@@ -21,9 +18,10 @@ export function TicketSharing({
   ticket: Extract<TicketView, { state: "opened" }>;
   enabled: boolean;
   pilot: boolean;
-  initialPublication: PublicationSettings | null;
+  initialPublication: PublicationState;
 }) {
-  const [publication, setPublication] = useState(initialPublication);
+  const [sharing, setSharing] = useState(initialPublication);
+  const publication = sharing.settings;
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
@@ -45,25 +43,23 @@ export function TicketSharing({
     try {
       const result = await fetch(path, {
         method,
-        ...(data && {
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          revision: sharing.revision,
+          ...(data && {
             fields: readDisclosure(data),
             blindConsent: data.has("blindConsent"),
           }),
         }),
       });
-      if (method === "DELETE" && result.ok) {
-        setPublication(null);
-        setStatus("Publication withdrawn.");
-      } else {
-        setPublication(await responseJson<PublicationSettings>(result));
-        setStatus(
-          method === "POST" && publication
+      setSharing(await responseJson<PublicationState>(result));
+      setStatus(
+        method === "DELETE"
+          ? "Publication withdrawn."
+          : publication
             ? "Publication updated."
             : "Ticket published.",
-        );
-      }
+      );
     } catch (failure) {
       setError(
         failure instanceof ClientError

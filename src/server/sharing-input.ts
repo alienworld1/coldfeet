@@ -7,7 +7,14 @@ export const disclosureMask = z.strictObject({
   signature: z.boolean(),
 });
 
-export const publicationInput = z.strictObject({
+export const withdrawalInput = z.strictObject({
+  revision: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .nullable(),
+});
+
+export const publicationInput = withdrawalInput.extend({
   fields: disclosureMask,
   blindConsent: z.boolean(),
 });
@@ -19,5 +26,8 @@ export const receiptInput = z.strictObject({
 
 export type DisclosureMask = z.infer<typeof disclosureMask>;
 export type PublicationInput = z.infer<typeof publicationInput>;
-export type PublicationSettings = PublicationInput & { slug: string };
+export type PublicationState = {
+  revision: string | null;
+  settings: (Omit<PublicationInput, "revision"> & { slug: string }) | null;
+};
 export type ReceiptInput = z.infer<typeof receiptInput>;

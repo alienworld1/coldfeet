@@ -111,6 +111,7 @@ test("two actors verify Blind Thaw, Open Record and both owner PNGs on the produ
       (
         await anonymous.request.delete(`${first}/publication`, {
           headers: { Origin: origin },
+          data: { revision: null },
         })
       ).status(),
     ).toBe(404);
@@ -118,7 +119,7 @@ test("two actors verify Blind Thaw, Open Record and both owner PNGs on the produ
       (
         await anonymous.request.post(`${first}/publication`, {
           headers: { Origin: origin },
-          data: { fields: redacted, blindConsent: true },
+          data: { fields: redacted, blindConsent: true, revision: null },
         })
       ).status(),
     ).toBe(404);
@@ -201,7 +202,7 @@ test("two actors verify Blind Thaw, Open Record and both owner PNGs on the produ
     const slug = publicLink?.split("/").at(-1);
     const another = await page.request.post(`${second}/publication`, {
       headers: { Origin: origin },
-      data: { fields: redacted, blindConsent: true },
+      data: { fields: redacted, blindConsent: true, revision: null },
     });
     expect(another.ok()).toBe(true);
 
@@ -267,6 +268,12 @@ test("two actors verify Blind Thaw, Open Record and both owner PNGs on the produ
     await anonymous.reload();
     await expect(anonymous.getByText(privateNote)).toBeVisible();
 
+    const staleTab = await page.context().newPage();
+    await staleTab.goto(page.url());
+    await staleTab
+      .getByText("Open Record · Published", { exact: true })
+      .click();
+
     await sharing.getByRole("button", { name: "Withdraw publication" }).click();
     await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();
     await page
@@ -274,6 +281,11 @@ test("two actors verify Blind Thaw, Open Record and both owner PNGs on the produ
       .getByRole("button", { name: "Withdraw publication" })
       .click();
     await expect(sharing.getByText("Publication withdrawn.")).toBeVisible();
+    await staleTab.getByRole("button", { name: "Save publication" }).click();
+    await expect(
+      staleTab.getByRole("region", { name: "Share ticket" }).getByRole("alert"),
+    ).toHaveText(/Sharing changed/);
+    await staleTab.close();
     expect((await anonymous.reload())?.status()).toBe(404);
     expect(
       (
@@ -283,13 +295,25 @@ test("two actors verify Blind Thaw, Open Record and both owner PNGs on the produ
       ).status(),
     ).toBe(404);
 
-    const { slug: lastSlug } = await another.json();
+    const {
+      settings: { slug: lastSlug },
+      revision,
+    } = await another.json();
     expect(
-      (await page.request.delete(second, { headers: { Origin: origin } })).ok(),
+      (
+        await page.request.delete(`${second}/publication`, {
+          headers: { Origin: origin },
+          data: { revision },
+        })
+      ).ok(),
     ).toBe(true);
     expect(
       (await anonymous.request.get(`${origin}/open/${lastSlug}`)).status(),
     ).toBe(404);
+    expect((await page.request.get(second)).status()).toBe(200);
+    expect(
+      (await page.request.delete(second, { headers: { Origin: origin } })).ok(),
+    ).toBe(true);
     await anonymous.goto(`${origin}/blind`);
     await expect(anonymous.getByText("No public tickets yet.")).toBeVisible();
     expect(clientErrors).toEqual([]);

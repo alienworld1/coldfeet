@@ -1200,7 +1200,7 @@ describe.skipIf(!testUrl)("isolated PostgreSQL ticket lifecycle", () => {
       address: false,
       signature: false,
     };
-    const consent = { fields, blindConsent: true };
+    const consent = { fields, blindConsent: true, revision: null };
     try {
       const [pilotOwner] = await db().insert(actors).values({}).returning();
       const create = async (failed: boolean) => {
@@ -1238,13 +1238,28 @@ describe.skipIf(!testUrl)("isolated PostgreSQL ticket lifecycle", () => {
       await expect(
         publishTicket(stranger, first, consent),
       ).rejects.toMatchObject({ status: 404 });
-      const later = await publishTicket(pilotOwner.id, first, consent);
-      const earlier = await publishTicket(pilotOwner.id, second, consent);
-      const onlyOpen = await publishTicket(pilotOwner.id, excluded, {
-        ...consent,
-        blindConsent: false,
+      const { settings: later, revision: laterRevision } = await publishTicket(
+        pilotOwner.id,
+        first,
+        consent,
+      );
+      const { settings: earlier, revision: earlierRevision } =
+        await publishTicket(pilotOwner.id, second, consent);
+      const { settings: onlyOpen } = await publishTicket(
+        pilotOwner.id,
+        excluded,
+        {
+          ...consent,
+          blindConsent: false,
+        },
+      );
+      if (!later || !earlier || !onlyOpen)
+        throw new Error("Missing publication");
+      expect(await publishTicket(pilotOwner.id, first, consent)).toEqual({
+        settings: later,
+        revision: laterRevision,
       });
-      expect(await publicationSettings(stranger, first)).toBeNull();
+      expect((await publicationSettings(stranger, first)).settings).toBeNull();
       expect(await publishedTicket(onlyOpen.slug, true)).toBeNull();
 
       const hidden = await nextBlindTicket(0);
@@ -1286,8 +1301,9 @@ describe.skipIf(!testUrl)("isolated PostgreSQL ticket lifecycle", () => {
       const changed = await publishTicket(pilotOwner.id, first, {
         ...consent,
         fields: { ...fields, note: true, address: true, signature: true },
+        revision: laterRevision,
       });
-      expect(changed.slug).toBe(later.slug);
+      expect(changed.settings?.slug).toBe(later.slug);
       expect((await publishedTicket(later.slug))?.disclosed).toEqual({
         note: "Keep this private.",
         address: quote,
@@ -1297,22 +1313,63 @@ describe.skipIf(!testUrl)("isolated PostgreSQL ticket lifecycle", () => {
         note: "Keep this private.",
       });
 
-      await expect(withdrawTicket(stranger, first)).rejects.toMatchObject({
+      await expect(
+        withdrawTicket(stranger, first, changed.revision),
+      ).rejects.toMatchObject({
         status: 404,
       });
-      await withdrawTicket(pilotOwner.id, first);
+      await expect(
+        withdrawTicket(pilotOwner.id, first, laterRevision),
+      ).rejects.toMatchObject({
+        code: "PUBLICATION_CHANGED",
+      });
+      const withdrawn = await withdrawTicket(
+        pilotOwner.id,
+        first,
+        changed.revision,
+      );
+      expect(
+        await withdrawTicket(pilotOwner.id, first, changed.revision),
+      ).toEqual(withdrawn);
+      expect(withdrawn.settings).toBeNull();
+      await expect(
+        publishTicket(pilotOwner.id, first, {
+          ...consent,
+          revision: changed.revision,
+        }),
+      ).rejects.toMatchObject({
+        code: "PUBLICATION_CHANGED",
+      });
+      await expect(
+        publishTicket(pilotOwner.id, first, consent),
+      ).rejects.toMatchObject({
+        code: "PUBLICATION_CHANGED",
+      });
       expect(await publishedTicket(later.slug)).toBeNull();
       expect(await publishedTicket(later.slug, true)).toBeNull();
       expect(await nextBlindTicket(1)).toMatchObject({
         slug: earlier.slug,
         next: null,
       });
-      const republished = await publishTicket(pilotOwner.id, first, consent);
+      const { settings: republished } = await publishTicket(
+        pilotOwner.id,
+        first,
+        {
+          ...consent,
+          revision: withdrawn.revision,
+        },
+      );
+      if (!republished) throw new Error("Missing republication");
       expect(republished.slug).not.toBe(later.slug);
+      await expect(
+        withdrawTicket(pilotOwner.id, first, changed.revision),
+      ).rejects.toMatchObject({
+        code: "PUBLICATION_CHANGED",
+      });
       expect(await publishedTicket(later.slug)).toBeNull();
       await deleteTicket(pilotOwner.id, first);
       expect(await publishedTicket(republished.slug)).toBeNull();
-      await withdrawTicket(pilotOwner.id, second);
+      await withdrawTicket(pilotOwner.id, second, earlierRevision);
       expect(await nextBlindTicket(0)).toBeNull();
     } finally {
       vi.unstubAllEnvs();

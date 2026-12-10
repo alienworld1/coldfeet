@@ -1,16 +1,10 @@
 import { z } from "zod";
 import { notFound } from "@/server/errors";
-import {
-  handle,
-  json,
-  privateHeaders,
-  readJson,
-  sameOrigin,
-} from "@/server/http";
+import { handle, json, readJson, sameOrigin } from "@/server/http";
 import { publishTicket, withdrawTicket } from "@/server/publication-service";
 import { requireRate } from "@/server/rate-limit";
 import { refreshSession } from "@/server/session";
-import { publicationInput } from "@/server/sharing-input";
+import { publicationInput, withdrawalInput } from "@/server/sharing-input";
 
 export const runtime = "nodejs";
 
@@ -37,7 +31,7 @@ export function POST(request: Request, context: Context) {
 export function DELETE(request: Request, context: Context) {
   return handle(async () => {
     const { actor, id } = await owner(request, context);
-    await withdrawTicket(actor, id);
-    return new Response(null, { status: 204, headers: privateHeaders });
+    const { revision } = await readJson(request, withdrawalInput);
+    return json(await withdrawTicket(actor, id, revision));
   });
 }

@@ -27,7 +27,7 @@ import { ConfirmAction } from "./confirm-action";
 import { CurrentMarket, TicketResult } from "./ticket-market";
 import { WalletEvidencePanel } from "./wallet-evidence";
 import { canShareTicket } from "@/lib/sharing";
-import type { PublicationSettings } from "@/server/sharing-input";
+import type { PublicationState } from "@/server/sharing-input";
 import { TicketSharing } from "./ticket-sharing";
 
 const pendingDelays = [5000, 10_000, 20_000, 30_000, 45_000, 60_000, 60_000];
@@ -51,7 +51,7 @@ export function TicketJourney({
   pilot,
 }: {
   initial: TicketView;
-  publication: PublicationSettings | null;
+  publication: PublicationState;
   shareEnabled: boolean;
   pilot: boolean;
 }) {
@@ -552,7 +552,7 @@ export function TicketJourney({
         </p>
         {ticket.state === "opened" &&
           canShareTicket(ticket) &&
-          (shareEnabled || publication) && (
+          (shareEnabled || publication.settings) && (
             <TicketSharing
               ticket={ticket}
               enabled={shareEnabled}
