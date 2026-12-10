@@ -2,6 +2,8 @@
 
 Put a Solana trade intention on ice for 5 minutes, 15 minutes, 1 hour or 24 hours. Thaw the ticket, review prices for the pool you chose and record your final decision. Reopen or delete tickets in My Record. ColdFeet uses a browser guest session and read-only market data. Iceboxes share one cooldown on the web or in Telegram while each participant keeps a private ticket.
 
+[Open ColdFeet](https://coldfeet.vercel.app/)
+
 ## Run locally
 
 Requires Node.js 24, pnpm, PostgreSQL, and a [CoinGecko Pro API key](https://www.coingecko.com/en/api).
