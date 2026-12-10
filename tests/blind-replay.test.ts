@@ -97,6 +97,12 @@ describe("Blind Thaw live market replay", () => {
     expect(sellUrge?.start.prompt).toBe("Sliding into the window.");
     expect(sellUrge?.start.priorChange).toBe("-10");
     expect(sellUrge?.start.priorMinutes).toBe(29);
+    expect(sellUrge?.start.priorCandles).toHaveLength(2);
+    expect(
+      sellUrge?.start.priorCandles.every(
+        (item) => item.startsAtMs + 60_000 <= startsAtMs,
+      ),
+    ).toBe(true);
     expect(sellUrge?.reveal.timing).toBe("on_time");
     expect(sellUrge?.reveal.change).toBe("25");
     expect(sellUrge?.reveal.chart.status).toBe("ready");
@@ -203,9 +209,9 @@ describe("Blind Thaw live market replay", () => {
 
   it("produces factual, non-preachy captions", () => {
     expect(replayReaction(null)).toBeNull();
-    expect(replayReaction("5")).toBe("It kept running.");
-    expect(replayReaction("-6.5")).toBe("Sharp drop from there.");
-    expect(replayReaction("0.1")).toBe("Barely moved.");
+    expect(replayReaction("5")).toBe("Yeah, it mooned.");
+    expect(replayReaction("-6.5")).toBe("Oof.");
+    expect(replayReaction("0.1")).toBe("All that fuss for this.");
     expect(replayReaction("1.2")).toBe("Edged higher.");
     expect(replayReaction("-1.2")).toBe("Drifted lower.");
   });

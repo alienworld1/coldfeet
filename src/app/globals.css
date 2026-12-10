@@ -176,6 +176,26 @@
   .search-message {
     @apply pt-2 text-sm text-muted;
   }
+  .quick-tokens {
+    @apply mt-2.5 flex flex-wrap items-center gap-2;
+  }
+  .quick-token-chip {
+    @apply inline-flex min-h-9 items-center rounded-lg bg-surface px-3 font-mono text-xs font-semibold;
+    border: 1px solid var(--border);
+  }
+  .quick-token-chip:hover {
+    background: var(--surface-muted);
+    border-color: var(--control-border);
+  }
+  .blind-card {
+    @apply mt-5 rounded-xl bg-surface p-4;
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--ice-edge);
+    box-shadow: 0 4px 14px color-mix(in srgb, var(--foreground) 6%, transparent);
+  }
+  .blind-card-head {
+    @apply flex flex-wrap items-center justify-between gap-2;
+  }
   .token-results {
     @apply my-3 grid gap-2;
   }
@@ -337,21 +357,78 @@
     border: 1px solid var(--border);
   }
   .ticket-wrap[data-ticket="draft"] .ticket-paper {
-    border-top: 5px solid var(--heat);
+    border-top: 4px solid var(--border);
+  }
+  .ticket-wrap[data-ticket="draft"][data-heated="true"] .ticket-paper {
+    border-top: calc(4px + var(--thermal-heat, 0) * 4px) solid
+      color-mix(
+        in srgb,
+        var(--heat) calc(35% + var(--thermal-heat, 0) * 65%),
+        var(--border)
+      );
+    background-image: linear-gradient(
+      180deg,
+      color-mix(
+          in srgb,
+          var(--heat-surface) calc(var(--thermal-heat, 0) * 45%),
+          transparent
+        )
+        0%,
+      transparent 56px
+    );
   }
   .ticket-wrap[data-ticket="active"],
   .ticket-wrap[data-ticket="ready"] {
-    padding: 8px;
+    padding: 9px;
   }
   .ticket-wrap[data-ticket="active"]::before,
   .ticket-wrap[data-ticket="ready"]::before {
     content: "";
     position: absolute;
-    z-index: -1;
+    z-index: -2;
     inset: 0;
     background:
-      linear-gradient(135deg, var(--surface), transparent 35%, var(--ice-edge)),
+      linear-gradient(
+        135deg,
+        color-mix(in srgb, var(--surface) 75%, transparent),
+        transparent 38%,
+        color-mix(in srgb, var(--ice-edge) 45%, transparent)
+      ),
+      linear-gradient(
+        315deg,
+        color-mix(in srgb, var(--ice-edge) 28%, transparent),
+        transparent 45%
+      ),
       var(--ice);
+    clip-path: polygon(
+      0 12px,
+      16px 0,
+      calc(100% - 10px) 0,
+      100% 13px,
+      100% calc(100% - 17px),
+      calc(100% - 17px) 100%,
+      11px 100%,
+      0 calc(100% - 12px)
+    );
+  }
+  .ticket-wrap[data-ticket="active"]::after,
+  .ticket-wrap[data-ticket="ready"]::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    pointer-events: none;
+    background:
+      linear-gradient(
+        135deg,
+        color-mix(in srgb, var(--surface) 55%, transparent) 0%,
+        transparent 16%
+      ),
+      linear-gradient(
+        315deg,
+        color-mix(in srgb, var(--ice-edge) 22%, transparent) 0%,
+        transparent 18%
+      );
     clip-path: polygon(
       0 12px,
       16px 0,
@@ -377,6 +454,11 @@
   .ticket-stamp {
     @apply rounded border px-2 py-1 text-center tracking-wide;
     border-color: var(--control-border);
+  }
+  [data-ticket="ready"] .ticket-stamp,
+  [data-ticket="opened"] .ticket-stamp,
+  [data-ticket="ended_early"] .ticket-stamp {
+    transform: rotate(-1.5deg);
   }
   [data-ticket="active"] .ticket-stamp,
   [data-ticket="ready"] .ticket-stamp {
@@ -475,9 +557,28 @@
   .result-reading {
     @apply mt-3 break-words font-mono text-[clamp(1.4rem,6vw,2.7rem)] leading-tight font-semibold;
   }
+  .result-wit {
+    @apply mt-1 font-display text-lg font-semibold text-foreground sm:text-xl;
+  }
   .result-quality {
     @apply mt-1 text-sm;
     color: var(--warning);
+  }
+  .record-glance {
+    @apply grid gap-3 sm:grid-cols-3;
+  }
+  .record-stat {
+    @apply rounded-lg bg-surface p-3;
+    border: 1px solid var(--border);
+  }
+  .record-stat dt {
+    @apply text-xs font-semibold uppercase tracking-wide text-muted;
+  }
+  .record-stat dd {
+    @apply mt-1 font-mono text-base font-semibold text-foreground;
+  }
+  .self-report-grid {
+    @apply mt-4 grid gap-3 border-t border-[var(--border)] pt-4 sm:grid-cols-2;
   }
   .deadline {
     @apply my-3;
@@ -546,6 +647,7 @@
 }
 .compose:has(.hold-button[data-holding="true"]) .ticket-paper {
   border-top-color: var(--ice-edge);
+  background-image: none;
   transition: border-top-color 1s linear;
 }
 

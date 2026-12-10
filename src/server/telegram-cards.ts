@@ -3,7 +3,11 @@ import { GrammyError, InlineKeyboard, type Api } from "grammy";
 import type { MessageEntity } from "grammy/types";
 import { and, eq, sql } from "drizzle-orm";
 import { money, percent } from "@/lib/format";
-import { durationLabels } from "@/lib/tickets";
+import {
+  durationLabels,
+  marketReaction,
+  summarizeRollercoaster,
+} from "@/lib/tickets";
 import type { IceboxView } from "@/lib/iceboxes";
 import { origin } from "./config";
 import { db } from "./db";
@@ -60,6 +64,12 @@ export function groupCard(shared: IceboxView) {
         ? "Expiry price unavailable"
         : `Observed change: ${percent(change)}${timing === "late" ? " (late sample)" : ""}`,
     );
+    const wit = marketReaction(change, timing);
+    if (wit) lines.push(wit);
+    if (shared.chart.status === "ready") {
+      const summary = summarizeRollercoaster(shared.chart.series);
+      if (summary) lines.push(summary);
+    }
     if (shared.reasonSummary) {
       lines.push(
         "Shared reasons",

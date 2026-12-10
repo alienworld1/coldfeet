@@ -32,6 +32,7 @@ export function HoldButton({
     <button
       type="button"
       className="action action-primary hold-button"
+      aria-label="Put it on ice"
       aria-describedby="hold-instructions"
       data-holding={holding}
       disabled={disabled}
@@ -65,7 +66,8 @@ export function HoldButton({
       }}
     >
       <span>
-        <Snowflake size={18} aria-hidden="true" /> Put it on ice
+        <Snowflake size={18} aria-hidden="true" />{" "}
+        {holding ? "Holding…" : "Put it on ice"}
       </span>
     </button>
   );

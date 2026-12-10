@@ -1,3 +1,4 @@
+import Decimal from "decimal.js";
 import type { WalletEvidence } from "./wallet-evidence";
 export const sides = ["buy", "sell"] as const;
 export type Side = (typeof sides)[number];
@@ -167,4 +168,53 @@ export type TicketView = Asset & {
 
 export function countdownSeconds(deadline: string, now: number) {
   return Math.max(0, Math.ceil((Date.parse(deadline) - now) / 1000));
+}
+
+/** Maps an observed 1h percent move to a purely visual 0..1 thermal warmth scale. */
+export function thermalHeat(change1h?: string): number | null {
+  if (!change1h) return null;
+  const numeric = Number(change1h);
+  if (!Number.isFinite(numeric)) return null;
+  return Number(Math.min(1, Math.max(0, Math.abs(numeric) / 20)).toFixed(3));
+}
+
+const swingFormat = new Intl.NumberFormat("en-US", {
+  maximumFractionDigits: 2,
+});
+
+/** Returns ColdFeet's factual dry-wit caption for a resolved market move when warranted. */
+export function marketReaction(
+  change: string | null,
+  timing?: Timing,
+): string | null {
+  if (change === null) {
+    return timing === "missing" || timing === "failed"
+      ? "We missed this one. No made-up numbers."
+      : null;
+  }
+  const value = new Decimal(change);
+  if (value.gte(5)) return "Yeah, it mooned.";
+  if (value.lte(-5)) return "Oof.";
+  if (value.abs().lt("0.25")) return "All that fuss for this.";
+  return null;
+}
+
+/** Summarizes the observed high-to-low price swing across a completed Rollercoaster series. */
+export function summarizeRollercoaster(series: CandleSeries): string | null {
+  if (series.candles.length < 2 || !series.extrema) return null;
+  const low = new Decimal(series.extrema.low.low);
+  const high = new Decimal(series.extrema.high.high);
+  if (low.lte(0)) return null;
+  const swing = high.minus(low).times(100).div(low);
+  if (swing.lt("0.25")) {
+    return "Stayed within 0.25% across the observed intervals.";
+  }
+  const formatted = swingFormat.format(swing.toDecimalPlaces(2).toNumber());
+  if (series.extrema.high.startsAtMs < series.extrema.low.startsAtMs) {
+    return `Swung ${formatted}% from its observed high down to its low.`;
+  }
+  if (series.extrema.high.startsAtMs > series.extrema.low.startsAtMs) {
+    return `Swung ${formatted}% from its observed low up to its high.`;
+  }
+  return `Swung ${formatted}% within a single observed interval.`;
 }

@@ -10,6 +10,7 @@ import {
   durations,
   reasons,
   sides,
+  thermalHeat,
   validIntendedAmount,
   type Duration,
   type SearchAsset,
@@ -18,6 +19,14 @@ import {
 import { Attribution, MarketDetails, TicketPaper } from "./ticket-paper";
 import { HoldButton } from "./hold-button";
 import { ClientError, responseJson } from "./http-client";
+
+const QUICK_TOKENS = [
+  { label: "SOL", query: "So11111111111111111111111111111111111111112" },
+  { label: "JUP", query: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN" },
+  { label: "BONK", query: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" },
+  { label: "WIF", query: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm" },
+  { label: "RAY", query: "4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R" },
+] as const;
 
 type SearchChoice = SearchAsset & { offer: string };
 type Mode = { kind: "personal" | "create" } | { kind: "join"; shareId: string };
@@ -38,6 +47,7 @@ export function StartTicket({
   const [retry, setRetry] = useState(0);
   const [selected, setSelected] = useState<SearchChoice | null>(null);
   const [choosing, setChoosing] = useState(true);
+  const [copiedMint, setCopiedMint] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const term = query.trim();
@@ -93,6 +103,15 @@ export function StartTicket({
     setRetry((value) => value + 1);
   }
 
+  async function copyMint(mint: string) {
+    try {
+      await navigator.clipboard.writeText(mint);
+      setCopiedMint(mint);
+    } catch {
+      setCopiedMint(null);
+    }
+  }
+
   return (
     <>
       <section className="lookup" aria-label="Find a Solana token">
@@ -132,6 +151,31 @@ export function StartTicket({
         </search>
         {choosing && (
           <>
+            {!term && (
+              <div
+                className="quick-tokens"
+                role="group"
+                aria-label="Quick lookup"
+              >
+                <span className="text-xs font-semibold text-muted">
+                  Quick lookup
+                </span>
+                {QUICK_TOKENS.map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    className="quick-token-chip"
+                    onClick={() => {
+                      setChoosing(true);
+                      setSearch({ query: "" });
+                      setQuery(item.query);
+                    }}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="search-message" role="status">
               {searching && "Checking Solana pools…"}
               {!searching &&
@@ -172,12 +216,20 @@ export function StartTicket({
                           </strong>
                           <span className="mint">
                             {shortAddress(asset.mint)} ·{" "}
-                            {asset.venue ?? "Solana pool"}
+                            {asset.venue ?? "Solana pool"} ·{" "}
+                            {money(asset.preview.reserve)} reserve
                           </span>
                         </span>
                         <span className="flex shrink-0 items-center gap-2">
-                          <span className="quote">
-                            {money(asset.preview.price)}
+                          <span className="text-right">
+                            <span className="quote block">
+                              {money(asset.preview.price)}
+                            </span>
+                            {asset.change1h !== undefined && (
+                              <span className="block font-mono text-xs text-muted">
+                                1h {percent(asset.change1h)}
+                              </span>
+                            )}
                           </span>
                           <ArrowRight size={16} aria-hidden="true" />
                         </span>
@@ -185,7 +237,14 @@ export function StartTicket({
                       <details className="token-address">
                         <summary>Full mint and pool</summary>
                         <p>
-                          Mint <code>{asset.mint}</code>
+                          Mint <code>{asset.mint}</code>{" "}
+                          <button
+                            type="button"
+                            className="text-action ml-2"
+                            onClick={() => void copyMint(asset.mint)}
+                          >
+                            {copiedMint === asset.mint ? "Copied" : "Copy mint"}
+                          </button>
                         </p>
                         <p>
                           Pool <code>{asset.pool}</code>
@@ -352,7 +411,9 @@ export function Compose({
           </div>
         </fieldset>
         <fieldset disabled={busy}>
-          <legend className="label">Reason</legend>
+          <legend className="label">
+            {side === "buy" ? "What's the rush?" : "Had enough?"}
+          </legend>
           <div className="reason-choices">
             {reasons[side].map((option) => (
               <label className="choice" key={option}>
@@ -527,6 +588,7 @@ export function Compose({
         reason={reason}
         note={note.trim()}
         amount={validIntendedAmount(amount.trim()) ? amount.trim() : null}
+        heat={thermalHeat(asset.change1h)}
         state="draft"
       >
         <p className="label">

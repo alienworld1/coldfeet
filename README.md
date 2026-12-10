@@ -1,6 +1,6 @@
 # ColdFeet
 
-Put a Solana trade intention on ice for 5 minutes, 15 minutes, 1 hour or 24 hours. Thaw the ticket, review prices for the pool you chose and record your final decision. Reopen or delete tickets in My Record. ColdFeet uses a browser guest session and read-only market data. Iceboxes share one cooldown on the web or in Telegram while each participant keeps a private ticket.
+Put a Solana trade intention on ice for 5 minutes, 15 minutes, 1 hour or 24 hours. Thaw the ticket, review prices for the pool you chose and record your final decision. Reopen or delete tickets in My Record. ColdFeet uses a browser guest session and read-only market data. Iceboxes share one cooldown on the web or in Telegram while each participant keeps a private ticket. Blind Thaw lets first-time visitors test their gut on recent Solana market moments before creating a ticket, and resolved tickets export as standard or confession receipts.
 
 [Open ColdFeet](https://coldfeet.vercel.app/)
 
@@ -19,7 +19,7 @@ Fill in `.env` before running the migration. Set `DATABASE_MIGRATION_URL` to you
 
 ## CoinGecko and Solana
 
-CoinGecko supplies Solana pool search, start and expiry prices, the Rollercoaster chart, and indexed wallet trades. The key needs access to the onchain wallet-trades endpoint. ColdFeet allows up to 60 interactive and 60 scheduled requests per minute. Scheduled charts and wallet scans each have a 12-request cap within that budget. If CoinGecko throttles the key, all instances pause upstream calls until the shared retry deadline.
+CoinGecko supplies Solana pool search (`/onchain/search/pools`), start and expiry pool prices (`/onchain/networks/solana/pools/multi/{addresses}`), the bounded Rollercoaster and Blind Thaw replay OHLCV series (`/onchain/networks/solana/pools/{pool}/ohlcv/minute`), and indexed wallet trades (`/onchain/networks/solana/wallets/{address}/trades`). The key needs access to the onchain wallet-trades endpoint. ColdFeet allows up to 60 interactive and 60 scheduled requests per minute. Scheduled charts and wallet scans each have a 12-request cap within that budget. If CoinGecko throttles the key, all instances pause upstream calls until the shared retry deadline.
 
 ColdFeet validates Solana mints with Solana Kit and keeps the mint, pool and price side fixed. Wallet checks use finalized Solana mainnet RPC to corroborate supported Jupiter routes. Wallet evidence is private and scoped to the supplied address and the ticket’s actual wait. Swaps with uncertain attribution remain inconclusive.
 

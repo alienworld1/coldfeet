@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { LocalTime } from "./local-time";
 export { LocalTime } from "./local-time";
 import type { Asset, MarketAttempt, Side } from "@/lib/tickets";
@@ -103,6 +103,8 @@ export function TicketPaper({
   amount,
   endedEarly,
   icebox = false,
+  heat = null,
+  stampText,
   state,
   children,
 }: {
@@ -113,10 +115,12 @@ export function TicketPaper({
   amount?: string | null;
   endedEarly?: boolean;
   icebox?: boolean;
+  heat?: number | null;
+  stampText?: string;
   state: "draft" | "active" | "ready" | "opened" | "reflection" | "ended_early";
   children: ReactNode;
 }) {
-  const stamp = endedEarly
+  const defaultStamp = endedEarly
     ? "Ended early"
     : {
         draft: "Draft",
@@ -126,8 +130,19 @@ export function TicketPaper({
         reflection: "Thawing",
         ended_early: "Ended early",
       }[state];
+  const stamp = stampText ?? defaultStamp;
+  const heated = state === "draft" && heat !== null;
   return (
-    <div className="ticket-wrap" data-ticket={state}>
+    <div
+      className="ticket-wrap"
+      data-ticket={state}
+      data-heated={heated ? "true" : undefined}
+      style={
+        heated
+          ? ({ "--thermal-heat": String(heat) } as CSSProperties)
+          : undefined
+      }
+    >
       <article
         className="ticket-paper"
         aria-label={icebox ? "ColdFeet Icebox" : "ColdFeet ticket"}

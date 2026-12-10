@@ -5,7 +5,13 @@ import {
   type ChartWindow,
 } from "@/server/chart-facts";
 import { summarizeRecord } from "@/lib/record";
-import { countdownSeconds, movement } from "@/lib/tickets";
+import {
+  countdownSeconds,
+  marketReaction,
+  movement,
+  summarizeRollercoaster,
+  thermalHeat,
+} from "@/lib/tickets";
 import { clockLabel, percent } from "@/lib/format";
 
 const mint = "So11111111111111111111111111111111111111112";
@@ -172,4 +178,109 @@ it("keeps denominators, unanswered outcomes and buy/sell labels independent", ()
       sell: { found: 2, both: 2, observedOnly: 0, reportedOnly: 0 },
     },
   });
+});
+
+it("computes thermal heat, dry-wit reactions, Rollercoaster summaries, and reason breakdowns", () => {
+  expect(thermalHeat(undefined)).toBeNull();
+  expect(thermalHeat("not-a-number")).toBeNull();
+  expect(thermalHeat("0")).toBe(0);
+  expect(thermalHeat("-10")).toBe(0.5);
+  expect(thermalHeat("35")).toBe(1);
+
+  expect(marketReaction("5")).toBe("Yeah, it mooned.");
+  expect(marketReaction("-5.5")).toBe("Oof.");
+  expect(marketReaction("0.1")).toBe("All that fuss for this.");
+  expect(marketReaction("1.5")).toBeNull();
+  expect(marketReaction(null, "missing")).toBe(
+    "We missed this one. No made-up numbers.",
+  );
+  expect(marketReaction(null, "failed")).toBe(
+    "We missed this one. No made-up numbers.",
+  );
+
+  expect(
+    summarizeRollercoaster({
+      intervalMinutes: 1,
+      expected: 5,
+      fetchedAt: date(330),
+      candles: [{ startsAtMs: 60_000, high: "10", low: "9", close: "9.5" }],
+      extrema: {
+        high: { startsAtMs: 60_000, high: "10", low: "9", close: "9.5" },
+        low: { startsAtMs: 60_000, high: "10", low: "9", close: "9.5" },
+      },
+    }),
+  ).toBeNull();
+
+  expect(
+    summarizeRollercoaster({
+      intervalMinutes: 1,
+      expected: 5,
+      fetchedAt: date(330),
+      candles: [
+        { startsAtMs: 60_000, high: "12", low: "10", close: "11" },
+        { startsAtMs: 180_000, high: "11", low: "10", close: "10.5" },
+      ],
+      extrema: {
+        high: { startsAtMs: 60_000, high: "12", low: "10", close: "11" },
+        low: { startsAtMs: 180_000, high: "11", low: "10", close: "10.5" },
+      },
+    }),
+  ).toBe("Swung 20% from its observed high down to its low.");
+
+  expect(
+    summarizeRollercoaster({
+      intervalMinutes: 1,
+      expected: 5,
+      fetchedAt: date(330),
+      candles: [
+        { startsAtMs: 60_000, high: "10.01", low: "10", close: "10" },
+        { startsAtMs: 120_000, high: "10.02", low: "10", close: "10.01" },
+      ],
+      extrema: {
+        high: { startsAtMs: 120_000, high: "10.02", low: "10", close: "10.01" },
+        low: { startsAtMs: 60_000, high: "10.01", low: "10", close: "10" },
+      },
+    }),
+  ).toBe("Stayed within 0.25% across the observed intervals.");
+
+  const withReasons = summarizeRecord([
+    {
+      side: "buy",
+      duration: 900,
+      final: "pass",
+      adherence: "held",
+      market: "lower",
+      reported: false,
+      reportedEarly: false,
+      evidence: "unchecked",
+      reason: "It's pumping.",
+      pendingState: null,
+      count: 2,
+    },
+    {
+      side: "buy",
+      duration: 900,
+      final: null,
+      adherence: null,
+      market: "unopened",
+      reported: false,
+      reportedEarly: false,
+      evidence: "unchecked",
+      reason: "It's pumping.",
+      pendingState: "ready",
+      count: 1,
+    },
+  ]);
+  expect(withReasons.ready).toBe(1);
+  expect(withReasons.reasons).toEqual([
+    {
+      side: "buy",
+      reason: "It's pumping.",
+      total: 3,
+      pass: 2,
+      thinking: 0,
+      proceed: 0,
+      unanswered: 1,
+    },
+  ]);
 });

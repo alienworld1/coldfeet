@@ -43,6 +43,45 @@ export default async function RecordPage({
         </div>
       ) : (
         <>
+          <dl className="record-glance" aria-label="Record summary">
+            <div className="record-stat">
+              <dt>
+                {summary.ready > 0 ||
+                summary.active > 0 ||
+                summary.endedEarly > 0
+                  ? "Unopened"
+                  : "Tickets"}
+              </dt>
+              <dd>
+                {summary.ready > 0 ||
+                summary.active > 0 ||
+                summary.endedEarly > 0
+                  ? [
+                      summary.ready ? `${summary.ready} ready` : "",
+                      summary.active ? `${summary.active} on ice` : "",
+                      summary.endedEarly
+                        ? `${summary.endedEarly} ended early`
+                        : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : `${summary.total} opened`}
+              </dd>
+            </div>
+            <div className="record-stat">
+              <dt>Self-reported waits</dt>
+              <dd>
+                {summary.held} held · {summary.caved} caved
+              </dd>
+            </div>
+            <div className="record-stat">
+              <dt>Passed or kept</dt>
+              <dd>
+                {summary.decisions.buy.pass + summary.decisions.sell.pass} of{" "}
+                {summary.total}
+              </dd>
+            </div>
+          </dl>
           <details className="rounded-lg border border-[var(--control-border)] bg-surface px-4">
             <summary className="py-3 font-semibold">
               {summary.total} {summary.total === 1 ? "ticket" : "tickets"}
@@ -114,6 +153,34 @@ export default async function RecordPage({
                   unopened out of {summary.total}
                 </dd>
               </div>
+              {summary.reasons.length > 0 && (
+                <div>
+                  <dt>Reasons recorded</dt>
+                  <dd className="space-y-1">
+                    {summary.reasons.map((item) => {
+                      const parts = [
+                        item.pass > 0
+                          ? `${item.pass} ${item.side === "buy" ? "passed" : "kept"}`
+                          : "",
+                        item.thinking > 0 ? `${item.thinking} considering` : "",
+                        item.proceed > 0 ? `${item.proceed} proceed` : "",
+                        item.unanswered > 0
+                          ? `${item.unanswered} unanswered`
+                          : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ");
+                      return (
+                        <div key={`${item.side}:${item.reason}`}>
+                          “{item.reason}” ({item.side}) · {item.total}{" "}
+                          {item.total === 1 ? "ticket" : "tickets"}
+                          {parts ? ` · ${parts}` : ""}
+                        </div>
+                      );
+                    })}
+                  </dd>
+                </div>
+              )}
             </dl>
           </details>
           <ul className="grid gap-3">

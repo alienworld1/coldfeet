@@ -2,7 +2,11 @@
 
 import dynamic from "next/dynamic";
 import { money } from "@/lib/format";
-import type { Candle, TicketView } from "@/lib/tickets";
+import {
+  summarizeRollercoaster,
+  type Candle,
+  type TicketView,
+} from "@/lib/tickets";
 import { LocalTime } from "./ticket-paper";
 
 const PriceChart = dynamic(
@@ -42,12 +46,15 @@ export function Rollercoaster({
   >;
 }) {
   const { chart } = ticket;
+  const summary =
+    chart.status === "ready" ? summarizeRollercoaster(chart.series) : null;
   return (
     <section
       className="mt-5 space-y-2 border-t border-[var(--border)] pt-4"
       aria-label="Rollercoaster"
     >
       <h3 className="font-semibold">Rollercoaster</h3>
+      {summary && <p className="text-sm font-medium">{summary}</p>}
       {chart.status === "pending" && (
         <p className="time-detail" role="status">
           {Date.parse(ticket.serverNow) < Date.parse(ticket.deadline)

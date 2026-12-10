@@ -44,6 +44,12 @@ export async function getRecord(
       and ${decisions.reportedAt} >= ${participations.joinedAt}
       and ${decisions.reportedAt} < least(${participations.endedEarlyAt}, ${cooldowns.deadline})
     ), false)`;
+  const pendingState = sql<"active" | "ready" | "ended_early" | null>`case
+    when ${decisions.reflection} is not null then null
+    when ${participations.endedEarlyAt} is not null then 'ended_early'
+    when ${cooldowns.deadline} <= statement_timestamp() then 'ready'
+    else 'active'
+  end`;
   const [rows, counts] = await Promise.all([
     connection
       .select({
@@ -92,6 +98,8 @@ export async function getRecord(
         market,
         evidence,
         reportedEarly,
+        reason: participations.reason,
+        pendingState,
         count: count(),
       })
       .from(participations)
@@ -109,6 +117,8 @@ export async function getRecord(
         market,
         evidence,
         reportedEarly,
+        participations.reason,
+        pendingState,
       ),
   ]);
   return {

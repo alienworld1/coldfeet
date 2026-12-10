@@ -30,14 +30,22 @@ export default async function Home({
             Almost did something <span>stupid?</span>
           </h1>
           <p>Put that decision on ice. Give it a minute.</p>
-          <a className="text-action mt-2" href="/blind">
-            Blind Thaw{" "}
-            <span className="font-normal">
+          <section className="blind-card" aria-label="Blind Thaw">
+            <div className="blind-card-head">
+              <span className="font-mono text-xs font-semibold uppercase tracking-wide text-muted">
+                BLIND THAW
+              </span>
+              <span className="text-xs text-muted">No wallet needed</span>
+            </div>
+            <p className="mt-2 text-sm text-foreground">
               {pilotMode
-                ? "· Try a real past ticket."
-                : "· Try a recent Solana move."}
-            </span>
-          </a>
+                ? "Try a real past ticket."
+                : "See a recent Solana move with the outcome hidden. Call wait or act, then flip it over."}
+            </p>
+            <a className="action action-secondary mt-3" href="/blind">
+              Try Blind Thaw <ArrowRight size={16} aria-hidden="true" />
+            </a>
+          </section>
         </div>
         <div className="hero-art" aria-hidden="true">
           <svg viewBox="0 0 300 220" fill="none">

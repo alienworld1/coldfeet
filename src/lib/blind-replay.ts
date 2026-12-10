@@ -1,5 +1,12 @@
 import Decimal from "decimal.js";
-import type { Asset, CandleSeries, Duration, Side, Timing } from "./tickets";
+import type {
+  Asset,
+  Candle,
+  CandleSeries,
+  Duration,
+  Side,
+  Timing,
+} from "./tickets";
 
 export type ReplayStart = {
   token: string;
@@ -12,6 +19,7 @@ export type ReplayStart = {
   startCandleAt: string;
   priorChange: string | null;
   priorMinutes: number | null;
+  priorCandles: Candle[];
   prompt: string;
   next: number;
 };
@@ -30,9 +38,9 @@ export type ReplayReveal = {
 export function replayReaction(change: string | null): string | null {
   if (change === null) return null;
   const value = new Decimal(change);
-  if (value.gte(5)) return "It kept running.";
-  if (value.lte(-5)) return "Sharp drop from there.";
-  if (value.abs().lt("0.25")) return "Barely moved.";
+  if (value.gte(5)) return "Yeah, it mooned.";
+  if (value.lte(-5)) return "Oof.";
+  if (value.abs().lt("0.25")) return "All that fuss for this.";
   if (value.gt(0)) return "Edged higher.";
   if (value.lt(0)) return "Drifted lower.";
   return null;

@@ -177,6 +177,7 @@ it("times an attributed historical fixture from the actual late join and fits th
   });
   const svg = await renderReceiptSvg(data, false);
   const text = svgText(svg);
+  expect(text).toContain("Asked for 5m. Lasted 01:10.");
   expect(text).toContain("01:10 after joining");
   expect(text).toContain("Early purchase found in monitored wallet");
   expect(text).not.toContain("first trade");
@@ -281,6 +282,7 @@ it("renders a decision-only confession receipt with maximum disclosures within b
 
   const svg = await renderReceiptSvg(data, false);
   const text = svgText(svg);
+  expect(text).toContain("Asked for 5m. Lasted 01:10.");
   expect(text).toContain("01:10 after joining");
   expect(text).toContain("Early purchase found in monitored wallet");
   expect(text).toContain("Decision receipt");
@@ -324,4 +326,103 @@ it("formats plaintext summaries with privacy defaults and optional market exclus
   expect(withMarket).toContain("Tracked pool price: -5.12% (CoinGecko API)");
   expect(withMarket).toContain("Intended amount: $412.73");
   expect(withMarket).toContain("Note: Private note");
+});
+
+it("renders a gap-aware Rollercoaster sparkline and dry-wit reaction inside standard receipts", async () => {
+  const charted: Extract<TicketView, { state: "opened" }> = {
+    ...ticket,
+    name: "Solana",
+    symbol: "SOL",
+    adherence: "held",
+    final: "pass",
+    result: {
+      timing: "on_time",
+      expiry: {
+        ...start,
+        price: "108",
+        fetchedAt: "2026-12-10T12:05:05Z",
+      },
+      change: "8",
+      reserveChange: null,
+    },
+    chart: {
+      status: "ready",
+      series: {
+        intervalMinutes: 1,
+        expected: 5,
+        fetchedAt: "2026-12-10T12:05:25Z",
+        candles: [
+          {
+            startsAtMs: Date.parse("2026-12-10T12:00:00Z"),
+            high: "102",
+            low: "99",
+            close: "101",
+          },
+          {
+            startsAtMs: Date.parse("2026-12-10T12:01:00Z"),
+            high: "104",
+            low: "100",
+            close: "103",
+          },
+          {
+            startsAtMs: Date.parse("2026-12-10T12:03:00Z"),
+            high: "109",
+            low: "104",
+            close: "108",
+          },
+          {
+            startsAtMs: Date.parse("2026-12-10T12:04:00Z"),
+            high: "109.5",
+            low: "107",
+            close: "108.5",
+          },
+        ],
+        extrema: {
+          high: {
+            startsAtMs: Date.parse("2026-12-10T12:04:00Z"),
+            high: "109.5",
+            low: "107",
+            close: "108.5",
+          },
+          low: {
+            startsAtMs: Date.parse("2026-12-10T12:00:00Z"),
+            high: "102",
+            low: "99",
+            close: "101",
+          },
+        },
+      },
+    },
+  };
+  const data = receiptData(charted, standard, true);
+  expect(data.market?.chart?.summary).toBe(
+    "Swung 10.61% from its observed low up to its high.",
+  );
+
+  const svg = await renderReceiptSvg(data, false);
+  const text = svgText(svg);
+  expect(text).toContain("Yeah, it mooned.");
+  expect(text).toContain("Swung 10.61% from its observed low up to its high.");
+  expect(text).toContain("Powered by CoinGecko API");
+  expect(text).not.toContain("Private note");
+  expect(text).not.toContain("412.73");
+  expect(text).not.toContain(address);
+  // Satori serializes nested SVGs into data:image/svg+xml images; decode those URIs to inspect the chart paths.
+  const embeddedSvgs = [
+    ...svg.matchAll(/data:image\/svg\+xml;(utf8|base64),([^"']+)/g),
+  ].map(([, encoding, body]) =>
+    encoding === "base64"
+      ? Buffer.from(body, "base64").toString("utf8")
+      : decodeURIComponent(body),
+  );
+  const combined = embeddedSvgs.join("\n") || svg;
+  expect(combined.match(/stroke="#205ca1"/g)?.length).toBeGreaterThanOrEqual(4);
+  expect(combined.match(/<path[^>]*stroke="#205ca1"/g)).toHaveLength(2);
+
+  const png = await renderReceipt(data);
+  expect(png.readUInt32BE(16)).toBe(1080);
+  expect(png.readUInt32BE(20)).toBe(1350);
+  expect(
+    pngChunks(png).every((chunk) => ["IHDR", "IDAT", "IEND"].includes(chunk)),
+  ).toBe(true);
 });

@@ -11,6 +11,7 @@ import {
   durationLabels,
   finalLabels,
   intentLabel,
+  marketReaction,
   reflectionLabels,
 } from "@/lib/tickets";
 import type { Receipt } from "./receipt-data";
@@ -19,8 +20,10 @@ const ink = "#172d43";
 const paper = "#f1f5f2";
 const ice = "#b5e4f4";
 const edge = "#468fdb";
+const chartStroke = "#205ca1";
 const muted = "#4c6574";
 const border = "#c0d0d7";
+const controlBorder = "#718c9a";
 const width = 1080;
 const height = 1350;
 
@@ -66,6 +69,149 @@ function changeLabel(change: string | null) {
     : percent(change);
 }
 
+function ReceiptSparkline({
+  chart,
+}: {
+  chart: NonNullable<NonNullable<Receipt["market"]>["chart"]>;
+}) {
+  const { series, startsAt, deadline, startPrice, expiryPrice } = chart;
+  const interval = series.intervalMinutes * 60_000;
+  const startMs = Date.parse(startsAt);
+  const endMs = Date.parse(deadline);
+  const first = Math.ceil(startMs / interval) * interval;
+  const candleMap = new Map(
+    series.candles.map((candle) => [candle.startsAtMs, Number(candle.close)]),
+  );
+  const points = Array.from({ length: series.expected }, (_, index) => {
+    const bucketStart = first + index * interval;
+    const value = candleMap.get(bucketStart);
+    return {
+      time: bucketStart + interval,
+      close: value !== undefined && Number.isFinite(value) ? value : null,
+    };
+  });
+  const numericValues = points.flatMap((point) =>
+    point.close !== null ? [point.close] : [],
+  );
+  const startNumeric =
+    startPrice !== null && Number.isFinite(Number(startPrice))
+      ? Number(startPrice)
+      : null;
+  const expiryNumeric =
+    expiryPrice !== null && Number.isFinite(Number(expiryPrice))
+      ? Number(expiryPrice)
+      : null;
+  if (startNumeric !== null) numericValues.push(startNumeric);
+  if (expiryNumeric !== null) numericValues.push(expiryNumeric);
+  if (numericValues.length < 2) return null;
+
+  const svgWidth = 800;
+  const svgHeight = 112;
+  const padX = 14;
+  const padY = 14;
+  const minVal = Math.min(...numericValues);
+  const maxVal = Math.max(...numericValues);
+  const range = maxVal - minVal;
+  const spanMs = Math.max(interval, endMs - startMs);
+
+  const toX = (ms: number) =>
+    padX +
+    Math.min(1, Math.max(0, (ms - startMs) / spanMs)) * (svgWidth - padX * 2);
+  const toY = (value: number) =>
+    range === 0
+      ? svgHeight / 2
+      : padY + ((maxVal - value) / range) * (svgHeight - padY * 2);
+
+  const runs: { x: string; y: string }[][] = [];
+  let openRun: { x: string; y: string }[] | null = null;
+  for (const point of points) {
+    if (point.close === null) {
+      openRun = null;
+      continue;
+    }
+    const coord = {
+      x: toX(point.time).toFixed(1),
+      y: toY(point.close).toFixed(1),
+    };
+    if (!openRun) {
+      openRun = [coord];
+      runs.push(openRun);
+    } else {
+      openRun.push(coord);
+    }
+  }
+
+  const refY = startNumeric !== null ? toY(startNumeric).toFixed(1) : null;
+
+  return (
+    <div style={{ display: "flex", marginTop: 6 }}>
+      <svg
+        width={svgWidth}
+        height={svgHeight}
+        viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+        fill="none"
+      >
+        {refY !== null && (
+          <line
+            x1={padX}
+            y1={refY}
+            x2={svgWidth - padX}
+            y2={refY}
+            stroke={controlBorder}
+            strokeDasharray="6 6"
+            strokeWidth={2}
+          />
+        )}
+        {runs.map((run, index) =>
+          run.length >= 2 ? (
+            <path
+              key={index}
+              d={run
+                .map(
+                  (pt, ptIndex) =>
+                    `${ptIndex === 0 ? "M" : "L"}${pt.x} ${pt.y}`,
+                )
+                .join(" ")}
+              stroke={chartStroke}
+              strokeWidth={4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ) : (
+            <circle
+              key={index}
+              cx={run[0].x}
+              cy={run[0].y}
+              r={3}
+              fill={chartStroke}
+            />
+          ),
+        )}
+        {startNumeric !== null && (
+          <circle
+            cx={padX}
+            cy={toY(startNumeric).toFixed(1)}
+            r={6}
+            fill={paper}
+            stroke={chartStroke}
+            strokeWidth={3}
+          />
+        )}
+        {expiryNumeric !== null && (
+          <circle
+            cx={svgWidth - padX}
+            cy={toY(expiryNumeric).toFixed(1)}
+            r={6}
+            fill={paper}
+            stroke={chartStroke}
+            strokeWidth={3}
+          />
+        )}
+      </svg>
+    </div>
+  );
+}
+
 function ReceiptCard({ data }: { data: Receipt }) {
   const { disclosed, confession, market } = data;
   const decision = data.final
@@ -74,13 +220,16 @@ function ReceiptCard({ data }: { data: Receipt }) {
   const name = data.name.replace(/\s+/g, " ");
   const note = disclosed.note?.replace(/\s+/g, " ").trim();
   const compact =
-    name.length > 50 ||
-    (note?.length ?? 0) > 100 ||
-    Boolean(disclosed.address || disclosed.signature);
+    name.length > 45 ||
+    (note?.length ?? 0) > 80 ||
+    Boolean(disclosed.address || disclosed.signature) ||
+    Boolean(confession && market?.chart && (note || disclosed.amount));
+  const dividerOffset = compact ? -49 : -55;
   return (
     <div
       style={{
         display: "flex",
+        position: "relative",
         width,
         height,
         padding: 72,
@@ -90,18 +239,34 @@ function ReceiptCard({ data }: { data: Receipt }) {
         fontFamily: "Inter",
       }}
     >
+      <svg
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        fill="none"
+        style={{ position: "absolute", top: 0, left: 0 }}
+      >
+        <path
+          d="M0 92 L92 0 M988 0 L1080 92 M0 1258 L92 1350 M988 1350 L1080 1258"
+          stroke={edge}
+          strokeWidth={3}
+          opacity={0.45}
+        />
+      </svg>
       <div
         style={{
           display: "flex",
           flexDirection: "column",
+          position: "relative",
+          overflow: "hidden",
           width: 936,
           height: 1206,
           boxSizing: "border-box",
           borderRadius: 30,
           border: `2px solid ${border}`,
           background: paper,
-          padding: compact ? "26px 38px" : "40px 44px",
-          gap: compact ? 10 : 24,
+          padding: compact ? "20px 38px" : "38px 44px",
+          gap: compact ? 6 : 20,
         }}
       >
         <div
@@ -109,7 +274,7 @@ function ReceiptCard({ data }: { data: Receipt }) {
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            height: compact ? 60 : 78,
+            height: compact ? 58 : 76,
             flexShrink: 0,
           }}
         >
@@ -125,7 +290,7 @@ function ReceiptCard({ data }: { data: Receipt }) {
           >
             <Mascot
               small
-              size={compact ? 60 : 76}
+              size={compact ? 58 : 74}
               colors={{ ink, ice, surface: paper, edge }}
             />
             coldfeet
@@ -141,6 +306,7 @@ function ReceiptCard({ data }: { data: Receipt }) {
               fontFamily: "IBM Plex Mono",
               fontSize: compact ? 26 : 30,
               letterSpacing: 1,
+              transform: "rotate(-2deg)",
             }}
           >
             {confession ? "CONFESSION" : "TICKET / THAWED"}
@@ -180,11 +346,36 @@ function ReceiptCard({ data }: { data: Receipt }) {
         <div
           style={{
             display: "flex",
+            position: "relative",
             borderTop: `2px dashed ${border}`,
-            paddingTop: compact ? 10 : 24,
+            paddingTop: compact ? 10 : 20,
             fontSize: compact ? 30 : 38,
           }}
         >
+          <div
+            style={{
+              position: "absolute",
+              top: -12,
+              left: dividerOffset,
+              width: 22,
+              height: 22,
+              borderRadius: 11,
+              background: ice,
+              border: `2px solid ${border}`,
+            }}
+          />
+          <div
+            style={{
+              position: "absolute",
+              top: -12,
+              right: dividerOffset,
+              width: 22,
+              height: 22,
+              borderRadius: 11,
+              background: ice,
+              border: `2px solid ${border}`,
+            }}
+          />
           Decision · {decision}
         </div>
         {confession && (
@@ -194,9 +385,15 @@ function ReceiptCard({ data }: { data: Receipt }) {
               flexDirection: "column",
               gap: 2,
               color: "#74351e",
-              fontSize: compact ? 27 : 36,
+              fontSize: compact ? 24 : 34,
             }}
           >
+            {confession.elapsed !== null && (
+              <div style={{ fontFamily: "Space Grotesk" }}>
+                Asked for {durationLabels[data.duration]}. Lasted{" "}
+                {clockLabel(confession.elapsed)}.
+              </div>
+            )}
             {confession.walletMatch && (
               <div>
                 {data.side === "buy" ? "Early purchase" : "Early sale"} found in
@@ -245,10 +442,10 @@ function ReceiptCard({ data }: { data: Receipt }) {
               style={{
                 fontSize: compact
                   ? note.length > 400
-                    ? 20
+                    ? 18
                     : note.length > 250
-                      ? 23
-                      : 28
+                      ? 22
+                      : 27
                   : 31,
                 lineHeight: 1.1,
                 wordBreak: "break-all",
@@ -286,6 +483,7 @@ function MarketBox({
   compact: boolean;
 }) {
   const { start, expiry } = market;
+  const wit = marketReaction(market.change, market.timing);
   const freshness =
     expiry && expiry.freshness !== start.freshness
       ? `Freshness ${start.freshness} at start, ${expiry.freshness} at expiry`
@@ -301,10 +499,10 @@ function MarketBox({
       style={{
         display: "flex",
         flexDirection: "column",
-        gap: compact ? 3 : 10,
+        gap: compact ? 2 : 8,
         background: "#e4ebeb",
         borderRadius: 14,
-        padding: compact ? "9px 16px" : "25px 28px",
+        padding: compact ? "8px 16px" : "22px 26px",
       }}
     >
       <div
@@ -314,7 +512,7 @@ function MarketBox({
           flexWrap: compact ? "wrap" : "nowrap",
           alignItems: compact ? "center" : "flex-start",
           gap: compact ? 10 : 0,
-          fontSize: compact ? 26 : 34,
+          fontSize: compact ? 25 : 34,
         }}
       >
         Tracked pool price
@@ -323,20 +521,40 @@ function MarketBox({
             fontFamily: "IBM Plex Mono",
             fontSize: compact
               ? market.change === null
-                ? 30
-                : 45
+                ? 28
+                : 42
               : market.change === null
                 ? 48
-                : 80,
+                : 76,
           }}
         >
           {changeLabel(market.change)}
         </span>
       </div>
+      {wit && (
+        <div
+          style={{
+            fontFamily: "Space Grotesk",
+            fontSize: compact ? 23 : 32,
+          }}
+        >
+          {wit}
+        </div>
+      )}
+      {!compact && market.chart && (
+        <>
+          <ReceiptSparkline chart={market.chart} />
+          {market.chart.summary && (
+            <div style={{ color: ink, fontSize: 27 }}>
+              {market.chart.summary}
+            </div>
+          )}
+        </>
+      )}
       <div
         style={{
           color: muted,
-          fontSize: compact ? 25 : 35,
+          fontSize: compact ? 24 : 33,
           overflowWrap: "break-word",
         }}
       >
@@ -346,14 +564,14 @@ function MarketBox({
         style={{
           color: muted,
           fontFamily: "IBM Plex Mono",
-          fontSize: compact ? 23 : 30,
+          fontSize: compact ? 22 : 29,
           overflowWrap: "break-word",
         }}
       >
         {marketInterval}
       </div>
       {!expiry?.fetchedAt && (
-        <div style={{ color: muted, fontSize: compact ? 25 : 32 }}>
+        <div style={{ color: muted, fontSize: compact ? 24 : 30 }}>
           Scheduled expiry {utc(data.deadline)} UTC
         </div>
       )}

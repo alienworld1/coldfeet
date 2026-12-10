@@ -104,11 +104,16 @@ export function formatTextSummary(
   ];
   if (kind === "confession") {
     if (match) {
-      lines.push(
-        `${ticket.side === "buy" ? "Early purchase" : "Early sale"} found in monitored wallet`,
-      );
       const elapsed = Math.floor(
         (Date.parse(match.blockAt) - Date.parse(startsAt)) / 1000,
+      );
+      if (Number.isFinite(elapsed) && elapsed >= 0) {
+        lines.push(
+          `Asked for ${durationLabels[ticket.duration]}. Lasted ${clockLabel(elapsed)}.`,
+        );
+      }
+      lines.push(
+        `${ticket.side === "buy" ? "Early purchase" : "Early sale"} found in monitored wallet`,
       );
       if (Number.isFinite(elapsed) && elapsed >= 0) {
         lines.push(`Trade observed ${clockLabel(elapsed)} after joining`);

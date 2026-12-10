@@ -8,10 +8,108 @@ import {
   type ReplayStart,
 } from "@/lib/blind-replay";
 import { money, percent } from "@/lib/format";
-import { durationLabels, movement, type MarketAttempt } from "@/lib/tickets";
+import {
+  durationLabels,
+  movement,
+  type Candle,
+  type MarketAttempt,
+} from "@/lib/tickets";
 import { ClientError, responseJson } from "./http-client";
 import { Rollercoaster } from "./rollercoaster";
 import { Attribution, LocalTime, TicketPaper } from "./ticket-paper";
+
+function LeadUpSparkline({ candles }: { candles: Candle[] }) {
+  if (candles.length < 2) return null;
+  const width = 320;
+  const height = 76;
+  const padX = 8;
+  const padY = 10;
+  const firstMs = candles[0].startsAtMs;
+  const lastMs = candles[candles.length - 1].startsAtMs;
+  const spanMs = Math.max(60_000, lastMs - firstMs);
+  const closes = candles.map((candle) => Number(candle.close));
+  const min = Math.min(...closes);
+  const max = Math.max(...closes);
+  const range = max - min;
+
+  const toX = (ms: number) =>
+    padX + ((ms - firstMs) / spanMs) * (width - padX * 2);
+  const toY = (value: number) =>
+    range === 0
+      ? height / 2
+      : padY + ((max - value) / range) * (height - padY * 2);
+
+  const runs: { x: string; y: string }[][] = [];
+  for (let index = 0; index < candles.length; index++) {
+    const candle = candles[index];
+    const point = {
+      x: toX(candle.startsAtMs).toFixed(1),
+      y: toY(Number(candle.close)).toFixed(1),
+    };
+    const contiguous =
+      index > 0 && candle.startsAtMs - candles[index - 1].startsAtMs === 60_000;
+    if (!contiguous || runs.length === 0) {
+      runs.push([point]);
+    } else {
+      runs[runs.length - 1].push(point);
+    }
+  }
+
+  const refY = toY(closes[0]).toFixed(1);
+  const endX = toX(lastMs).toFixed(1);
+  const endY = toY(closes[closes.length - 1]).toFixed(1);
+
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox={`0 0 ${width} ${height}`}
+      className="mt-2 h-[76px] w-full"
+    >
+      <line
+        x1={padX}
+        y1={refY}
+        x2={width - padX}
+        y2={refY}
+        stroke="var(--control-border)"
+        strokeDasharray="3 3"
+        strokeWidth="1"
+      />
+      {runs.map((run, index) =>
+        run.length >= 2 ? (
+          <path
+            key={index}
+            d={run
+              .map(
+                (pt, ptIndex) => `${ptIndex === 0 ? "M" : "L"}${pt.x} ${pt.y}`,
+              )
+              .join(" ")}
+            fill="none"
+            stroke="var(--focus)"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        ) : (
+          <circle
+            key={index}
+            cx={run[0].x}
+            cy={run[0].y}
+            r="2"
+            fill="var(--focus)"
+          />
+        ),
+      )}
+      <circle
+        cx={endX}
+        cy={endY}
+        r="3.5"
+        fill="var(--surface)"
+        stroke="var(--focus)"
+        strokeWidth="2"
+      />
+    </svg>
+  );
+}
 
 export function BlindReplay({ replay }: { replay: ReplayStart }) {
   const [revealed, setRevealed] = useState<{
@@ -138,6 +236,19 @@ export function BlindReplay({ replay }: { replay: ReplayStart }) {
           </div>
         )}
       </dl>
+      {replay.priorCandles.length >= 2 && (
+        <div className="mt-3 rounded-lg bg-[var(--surface-muted)] p-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs font-semibold text-muted">
+            <span>Before the pause</span>
+            {replay.priorChange !== null && replay.priorMinutes !== null && (
+              <span className="font-mono">
+                Prior {replay.priorMinutes}m: {percent(replay.priorChange)}
+              </span>
+            )}
+          </div>
+          <LeadUpSparkline candles={replay.priorCandles} />
+        </div>
+      )}
       {revealed ? (
         <section className="mt-4 space-y-3 border-t border-[var(--border)] pt-4">
           <h3 ref={heading} tabIndex={-1} className="section-heading">
@@ -149,12 +260,12 @@ export function BlindReplay({ replay }: { replay: ReplayStart }) {
                 ? percent(revealed.data.change)
                 : "Price change unavailable"}
             </p>
+            {reaction && <p className="result-wit">{reaction}</p>}
             <p className="time-detail mt-1">
               {direction && direction !== "unavailable" && (
                 <span className="capitalize">{direction} · </span>
               )}
               OHLCV candle close
-              {reaction && ` · ${reaction}`}
             </p>
             <div className="observation-grid">
               <section className="observation">

@@ -3,8 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import { money, percent } from "@/lib/format";
 import { timingLabels } from "@/lib/sharing";
-import { movement, type MarketAttempt, type TicketView } from "@/lib/tickets";
+import {
+  marketReaction,
+  movement,
+  type MarketAttempt,
+  type TicketView,
+} from "@/lib/tickets";
 import { ClientError, responseJson } from "./http-client";
+import { Mascot } from "./mascot";
 import { Rollercoaster } from "./rollercoaster";
 import { LocalTime, MarketDetails, activityLabel } from "./ticket-paper";
 
@@ -36,6 +42,11 @@ export function TicketResult({
   const expiry = result?.expiry;
   const timingLabel = result && timingLabels[result.timing];
   const direction = result && movement(result.change);
+  const wit = result ? marketReaction(result.change, result.timing) : null;
+  const missingResult =
+    result !== null &&
+    (result.timing === "missing" || result.timing === "failed") &&
+    result.change === null;
   const headline = !result
     ? "Expiry sample pending"
     : result.change === null
@@ -44,24 +55,32 @@ export function TicketResult({
 
   return (
     <div className="market-result">
-      <p className="result-reading" role="status">
-        {headline}
-      </p>
-      {result && (
-        <p
-          className={
-            result.timing === "on_time" && expiry?.freshness !== "stale"
-              ? "time-detail mt-1"
-              : "result-quality"
-          }
-        >
-          {direction !== "unavailable" && (
-            <span className="capitalize">{direction} · </span>
+      <div className={missingResult ? "flex items-start gap-3" : undefined}>
+        {missingResult && (
+          <Mascot pose="missing" className="mt-2 size-12 shrink-0" />
+        )}
+        <div className="min-w-0">
+          <p className="result-reading" role="status">
+            {headline}
+          </p>
+          {wit && <p className="result-wit">{wit}</p>}
+          {result && (
+            <p
+              className={
+                result.timing === "on_time" && expiry?.freshness !== "stale"
+                  ? "time-detail mt-1"
+                  : "result-quality"
+              }
+            >
+              {direction !== "unavailable" && (
+                <span className="capitalize">{direction} · </span>
+              )}
+              {timingLabel}
+              {expiry?.freshness === "stale" && " · Stale provider data"}
+            </p>
           )}
-          {timingLabel}
-          {expiry?.freshness === "stale" && " · Stale provider data"}
-        </p>
-      )}
+        </div>
+      </div>
       {refresh && (!result || ticket.chart.status === "pending") && (
         <button
           type="button"

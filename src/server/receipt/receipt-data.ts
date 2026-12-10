@@ -5,6 +5,8 @@ import {
   type Disclosure,
 } from "@/lib/sharing";
 import {
+  summarizeRollercoaster,
+  type CandleSeries,
   type MarketAttempt,
   type MarketResult,
   type TicketView,
@@ -22,10 +24,24 @@ export type Receipt = Pick<
   reflection: Extract<TicketView, { state: "opened" }>["reflection"];
   final: Extract<TicketView, { state: "opened" }>["final"];
   market: {
-    start: Pick<MarketAttempt, "fetchedAt" | "freshness">;
+    start: Pick<MarketAttempt, "fetchedAt" | "freshness"> & {
+      price: string | null;
+    };
     timing: MarketResult["timing"];
     change: string | null;
-    expiry: Pick<MarketAttempt, "fetchedAt" | "freshness"> | null;
+    expiry:
+      | (Pick<MarketAttempt, "fetchedAt" | "freshness"> & {
+          price: string | null;
+        })
+      | null;
+    chart: {
+      startsAt: string;
+      deadline: string;
+      startPrice: string | null;
+      expiryPrice: string | null;
+      series: CandleSeries;
+      summary: string | null;
+    } | null;
   } | null;
   disclosed: Disclosure;
   confession: {
@@ -94,11 +110,25 @@ export function receiptData(
             start: {
               fetchedAt: ticket.start.fetchedAt,
               freshness: ticket.start.freshness,
+              price: ticket.start.price,
             },
             expiry: ticket.result.expiry && {
               fetchedAt: ticket.result.expiry.fetchedAt,
               freshness: ticket.result.expiry.freshness,
+              price: ticket.result.expiry.price,
             },
+            chart:
+              ticket.chart.status === "ready" &&
+              ticket.chart.series.candles.length >= 2
+                ? {
+                    startsAt: ticket.startsAt,
+                    deadline: ticket.deadline,
+                    startPrice: ticket.start.price,
+                    expiryPrice: ticket.result.expiry?.price ?? null,
+                    series: ticket.chart.series,
+                    summary: summarizeRollercoaster(ticket.chart.series),
+                  }
+                : null,
           }
         : null,
     disclosed: {

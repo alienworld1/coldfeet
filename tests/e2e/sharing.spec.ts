@@ -47,7 +47,10 @@ test("two actors verify Blind Thaw, Open Record and both owner PNGs on the produ
   try {
     await page.setViewportSize({ width: 320, height: 880 });
     await anonymous.goto(origin);
-    await anonymous.getByRole("link", { name: /Blind Thaw/ }).click();
+    await anonymous
+      .getByRole("main")
+      .getByRole("link", { name: /Blind Thaw/ })
+      .click();
     await expect(anonymous.getByText("No public tickets yet.")).toBeVisible();
     await expect(
       anonymous.getByRole("link", { name: "Put your own decision on ice" }),

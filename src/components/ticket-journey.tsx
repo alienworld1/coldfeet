@@ -21,6 +21,7 @@ import {
   MarketDetails,
   TicketPaper,
 } from "./ticket-paper";
+import { Mascot } from "./mascot";
 import { ClientError, responseJson } from "./http-client";
 import type { TicketAction } from "@/server/ticket-service";
 import { ConfirmAction } from "./confirm-action";
@@ -334,9 +335,12 @@ export function TicketJourney({
               Ready at <LocalTime value={ticket.deadline} />
             </p>
             {seconds > 0 ? (
-              <div className="waiting-copy">
-                <strong>Go touch grass.</strong>
-                <p>You can close this. Your ticket will be here.</p>
+              <div className="waiting-copy flex items-center gap-3">
+                <Mascot pose="waiting" className="size-14 shrink-0" />
+                <div>
+                  <strong>Go touch grass.</strong>
+                  <p>You can close this. Your ticket will be here.</p>
+                </div>
               </div>
             ) : (
               <button
@@ -352,12 +356,20 @@ export function TicketJourney({
         )}
         {awaitingThaw && !reflecting && (
           <>
-            <h3 className="section-heading">
-              {endedEarly ? "You ended this wait early." : "Your wait is over."}
-            </h3>
-            <p className="time-detail">
-              Ended <LocalTime value={ticket.endedEarlyAt ?? ticket.deadline} />
-            </p>
+            <div className="flex items-center gap-3">
+              <Mascot pose="ready" className="size-14 shrink-0" />
+              <div>
+                <h3 className="section-heading">
+                  {endedEarly
+                    ? "You ended this wait early."
+                    : "Your wait is over."}
+                </h3>
+                <p className="time-detail">
+                  Ended{" "}
+                  <LocalTime value={ticket.endedEarlyAt ?? ticket.deadline} />
+                </p>
+              </div>
+            </div>
             <button
               type="button"
               className="action action-primary mt-4 w-full"
@@ -485,10 +497,7 @@ export function TicketJourney({
             </button>
           </section>
         )}
-        <section
-          className="mt-4 grid gap-3 border-t border-[var(--border)] pt-4"
-          aria-label="Self-report"
-        >
+        <section className="self-report-grid" aria-label="Self-report">
           <label className="grid gap-1 text-sm font-semibold">
             Did you stick with it?
             <select
@@ -542,7 +551,7 @@ export function TicketJourney({
             </select>
           </label>
           {ticket.reportedAt && (
-            <p className="time-detail">
+            <p className="time-detail sm:col-span-2">
               Reported <LocalTime value={ticket.reportedAt} />
             </p>
           )}

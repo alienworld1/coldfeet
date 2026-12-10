@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import { ThemeControl } from "./theme-control";
 
 const links = [
+  { href: "/blind", label: "Blind Thaw" },
   { href: "/iceboxes", label: "Iceboxes" },
   { href: "/record", label: "My Record" },
 ];

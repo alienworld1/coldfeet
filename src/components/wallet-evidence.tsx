@@ -68,6 +68,9 @@ export function WalletEvidencePanel({
       <p className="text-sm font-semibold" role="status">
         {evidenceLabel(evidence.status, side)}
       </p>
+      {!match && adherence === "caved" && (
+        <p className="text-sm text-muted">At least you’re honest.</p>
+      )}
       {evidence.status !== "unchecked" && (
         <>
           <p className="time-detail">
@@ -79,7 +82,12 @@ export function WalletEvidencePanel({
           </p>
           {match && (
             <>
-              <p className="text-sm">In the monitored address.</p>
+              <p className="text-sm font-medium">
+                That didn’t last long.{" "}
+                <span className="font-normal text-muted">
+                  Observed in the monitored address.
+                </span>
+              </p>
               <Matches check={match} />
             </>
           )}

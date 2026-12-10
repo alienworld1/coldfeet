@@ -264,6 +264,7 @@ export function buildReplayFromCandles(params: {
       startCandleAt,
       priorChange,
       priorMinutes,
+      priorCandles: context,
       prompt,
       next,
     },
