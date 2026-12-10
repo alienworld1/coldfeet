@@ -158,12 +158,8 @@
           "tableFrom": "decisions",
           "tableTo": "participations",
           "schemaTo": "coldfeet",
-          "columnsFrom": [
-            "participation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["participation_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -233,12 +229,8 @@
           "tableFrom": "freeze_requests",
           "tableTo": "actors",
           "schemaTo": "coldfeet",
-          "columnsFrom": [
-            "actor_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["actor_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -247,12 +239,8 @@
           "tableFrom": "freeze_requests",
           "tableTo": "participations",
           "schemaTo": "coldfeet",
-          "columnsFrom": [
-            "participation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["participation_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -260,10 +248,7 @@
       "compositePrimaryKeys": {
         "freeze_requests_actor_id_key_pk": {
           "name": "freeze_requests_actor_id_key_pk",
-          "columns": [
-            "actor_id",
-            "key"
-          ]
+          "columns": ["actor_id", "key"]
         }
       },
       "uniqueConstraints": {},
@@ -367,12 +352,8 @@
           "tableFrom": "jobs",
           "tableTo": "cooldowns",
           "schemaTo": "coldfeet",
-          "columnsFrom": [
-            "cooldown_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["cooldown_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -519,12 +500,8 @@
           "tableFrom": "observations",
           "tableTo": "cooldowns",
           "schemaTo": "coldfeet",
-          "columnsFrom": [
-            "cooldown_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["cooldown_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -534,19 +511,12 @@
         "observations_cooldown_id_phase_attempt_unique": {
           "name": "observations_cooldown_id_phase_attempt_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "cooldown_id",
-            "phase",
-            "attempt"
-          ]
+          "columns": ["cooldown_id", "phase", "attempt"]
         },
         "observations_cooldown_id_id_unique": {
           "name": "observations_cooldown_id_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "cooldown_id",
-            "id"
-          ]
+          "columns": ["cooldown_id", "id"]
         }
       },
       "policies": {},
@@ -644,12 +614,8 @@
           "tableFrom": "participations",
           "tableTo": "cooldowns",
           "schemaTo": "coldfeet",
-          "columnsFrom": [
-            "cooldown_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["cooldown_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -658,12 +624,8 @@
           "tableFrom": "participations",
           "tableTo": "actors",
           "schemaTo": "coldfeet",
-          "columnsFrom": [
-            "actor_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["actor_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -673,10 +635,7 @@
         "participations_cooldown_id_actor_id_unique": {
           "name": "participations_cooldown_id_actor_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "cooldown_id",
-            "actor_id"
-          ]
+          "columns": ["cooldown_id", "actor_id"]
         }
       },
       "policies": {},
@@ -733,11 +692,7 @@
       "compositePrimaryKeys": {
         "rate_buckets_scope_key_minute_pk": {
           "name": "rate_buckets_scope_key_minute_pk",
-          "columns": [
-            "scope",
-            "key",
-            "minute"
-          ]
+          "columns": ["scope", "key", "minute"]
         }
       },
       "uniqueConstraints": {},
@@ -788,12 +743,8 @@
           "tableFrom": "resolutions",
           "tableTo": "cooldowns",
           "schemaTo": "coldfeet",
-          "columnsFrom": [
-            "cooldown_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["cooldown_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -802,14 +753,8 @@
           "tableFrom": "resolutions",
           "tableTo": "observations",
           "schemaTo": "coldfeet",
-          "columnsFrom": [
-            "cooldown_id",
-            "observation_id"
-          ],
-          "columnsTo": [
-            "cooldown_id",
-            "id"
-          ],
+          "columnsFrom": ["cooldown_id", "observation_id"],
+          "columnsTo": ["cooldown_id", "id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -888,12 +833,8 @@
           "tableFrom": "sessions",
           "tableTo": "actors",
           "schemaTo": "coldfeet",
-          "columnsFrom": [
-            "actor_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["actor_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -909,73 +850,42 @@
     "coldfeet.activity": {
       "name": "activity",
       "schema": "coldfeet",
-      "values": [
-        "active",
-        "inactive",
-        "unknown"
-      ]
+      "values": ["active", "inactive", "unknown"]
     },
     "coldfeet.before_reveal": {
       "name": "before_reveal",
       "schema": "coldfeet",
-      "values": [
-        "pass",
-        "thinking",
-        "proceed",
-        "skip"
-      ]
+      "values": ["pass", "thinking", "proceed", "skip"]
     },
     "coldfeet.freshness": {
       "name": "freshness",
       "schema": "coldfeet",
-      "values": [
-        "fresh",
-        "stale",
-        "unknown"
-      ]
+      "values": ["fresh", "stale", "unknown"]
     },
     "coldfeet.intent": {
       "name": "intent",
       "schema": "coldfeet",
-      "values": [
-        "buy",
-        "sell"
-      ]
+      "values": ["buy", "sell"]
     },
     "coldfeet.job_state": {
       "name": "job_state",
       "schema": "coldfeet",
-      "values": [
-        "pending",
-        "leased",
-        "complete"
-      ]
+      "values": ["pending", "leased", "complete"]
     },
     "coldfeet.phase": {
       "name": "phase",
       "schema": "coldfeet",
-      "values": [
-        "start",
-        "expiry"
-      ]
+      "values": ["start", "expiry"]
     },
     "coldfeet.pool_side": {
       "name": "pool_side",
       "schema": "coldfeet",
-      "values": [
-        "base",
-        "quote"
-      ]
+      "values": ["base", "quote"]
     },
     "coldfeet.timing": {
       "name": "timing",
       "schema": "coldfeet",
-      "values": [
-        "on_time",
-        "late",
-        "missing",
-        "failed"
-      ]
+      "values": ["on_time", "late", "missing", "failed"]
     }
   },
   "schemas": {
