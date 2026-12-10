@@ -26,6 +26,9 @@ import type { TicketAction } from "@/server/ticket-service";
 import { ConfirmAction } from "./confirm-action";
 import { CurrentMarket, TicketResult } from "./ticket-market";
 import { WalletEvidencePanel } from "./wallet-evidence";
+import { canShareTicket } from "@/lib/sharing";
+import type { PublicationSettings } from "@/server/sharing-input";
+import { TicketSharing } from "./ticket-sharing";
 
 const pendingDelays = [5000, 10_000, 20_000, 30_000, 45_000, 60_000, 60_000];
 
@@ -41,7 +44,17 @@ function needsResultRefresh(ticket: TicketView) {
   );
 }
 
-export function TicketJourney({ initial }: { initial: TicketView }) {
+export function TicketJourney({
+  initial,
+  publication,
+  shareEnabled,
+  pilot,
+}: {
+  initial: TicketView;
+  publication: PublicationSettings | null;
+  shareEnabled: boolean;
+  pilot: boolean;
+}) {
   const [ticket, setTicket] = useState(initial);
   const [seconds, setSeconds] = useState(() =>
     countdownSeconds(initial.deadline, Date.parse(initial.serverNow)),
@@ -537,6 +550,16 @@ export function TicketJourney({ initial }: { initial: TicketView }) {
         <p className="sr-only" role="status">
           {saved}
         </p>
+        {ticket.state === "opened" &&
+          canShareTicket(ticket) &&
+          (shareEnabled || publication) && (
+            <TicketSharing
+              ticket={ticket}
+              enabled={shareEnabled}
+              pilot={pilot}
+              initialPublication={publication}
+            />
+          )}
         <Attribution />
       </TicketPaper>
       <div className="mx-auto mt-4 flex w-full max-w-[440px] flex-wrap justify-between gap-x-4">
@@ -550,7 +573,7 @@ export function TicketJourney({ initial }: { initial: TicketView }) {
         )}
         <ConfirmAction
           label="Delete ticket"
-          description="This permanently removes the ticket and its private details from My Record."
+          description="This permanently removes the ticket from My Record and any public link. Downloaded images and other copies can’t be recalled."
           disabled={submitting}
           onConfirm={() => void mutate("", "DELETE")}
         />

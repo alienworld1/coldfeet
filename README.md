@@ -29,6 +29,10 @@ Create a dedicated bot with [BotFather](https://t.me/BotFather) and keep group p
 
 Run `pnpm exec node --env-file=.env ops/telegram-webhook.mjs --register` with the deployment’s settings to register the webhook and commands. Omit `--register` to inspect the registration. Add the bot to a test group and try `/cool <mint> 5m`. In a DM, use `/cool <mint>` for a personal ticket or `/record` for private web access.
 
+## Enable sharing
+
+Receipt export and public records use `COINGECKO_SHARING_ENABLED=true` after confirming CoinGecko's display, export and retention rights. Set `BLIND_THAW_PILOT_TICKETS` to the ordered, comma-separated participation IDs of a predefined pilot cohort. Blind Thaw includes each completed ticket whose owner publishes it and opts in. Reapply the runtime grants after migrating.
+
 ## Verify
 
 ```sh

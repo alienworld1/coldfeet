@@ -48,6 +48,13 @@ import {
 } from "@/server/telegram-identity";
 import { hashCredential, insertSession, readSession } from "@/server/session";
 import { runTelegramWorker } from "@/server/telegram-worker";
+import {
+  nextBlindTicket,
+  publicationSettings,
+  publishedTicket,
+  publishTicket,
+  withdrawTicket,
+} from "@/server/publication-service";
 
 const browserCookies = vi.hoisted(() => new Map<string, string>());
 vi.mock("next/headers", () => ({
@@ -1182,6 +1189,133 @@ describe.skipIf(!testUrl)("isolated PostgreSQL ticket lifecycle", () => {
       expect(await getIcebox(shareId)).not.toBeNull();
     } finally {
       edit.mockRestore();
+    }
+  });
+
+  it("authorizes publications live and orders every opted-in pilot outcome", async () => {
+    vi.stubEnv("COINGECKO_SHARING_ENABLED", "true");
+    const fields = {
+      note: false,
+      amount: false,
+      address: false,
+      signature: false,
+    };
+    const consent = { fields, blindConsent: true };
+    try {
+      const [pilotOwner] = await db().insert(actors).values({}).returning();
+      const create = async (failed: boolean) => {
+        vi.mocked(samplePools).mockResolvedValueOnce(sample());
+        const { id } = await freezeTicket(pilotOwner.id, {
+          ...payload(),
+          amount: "412.73",
+          monitoredAddress: address.parse(quote),
+        });
+        await expect(
+          publishTicket(pilotOwner.id, id, consent),
+        ).rejects.toMatchObject({ status: 409 });
+        const window = await backdate(id);
+        await testSql`insert into coldfeet.resolutions (cooldown_id, timing, change) values
+          (${window}, ${failed ? "failed" : "late"}, ${failed ? null : "-5"})`;
+        await testSql`update coldfeet.jobs set state = 'complete' where cooldown_id = ${window}`;
+        await expect(
+          publishTicket(pilotOwner.id, id, consent),
+        ).rejects.toMatchObject({ status: 409 });
+        await thawTicket(pilotOwner.id, id, "skip");
+        await updateTicket(pilotOwner.id, id, {
+          action: "final",
+          value: "proceed",
+        });
+        return id;
+      };
+      const first = await create(false);
+      const second = await create(true);
+      const excluded = await create(false);
+      vi.stubEnv(
+        "BLIND_THAW_PILOT_TICKETS",
+        [second, first, excluded].join(","),
+      );
+      expect(await nextBlindTicket(0)).toBeNull();
+      await expect(
+        publishTicket(stranger, first, consent),
+      ).rejects.toMatchObject({ status: 404 });
+      const later = await publishTicket(pilotOwner.id, first, consent);
+      const earlier = await publishTicket(pilotOwner.id, second, consent);
+      const onlyOpen = await publishTicket(pilotOwner.id, excluded, {
+        ...consent,
+        blindConsent: false,
+      });
+      expect(await publicationSettings(stranger, first)).toBeNull();
+      expect(await publishedTicket(onlyOpen.slug, true)).toBeNull();
+
+      const hidden = await nextBlindTicket(0);
+      expect(hidden).toMatchObject({
+        slug: earlier.slug,
+        next: 1,
+        ticket: { disclosed: {} },
+      });
+      for (const key of [
+        "result",
+        "chart",
+        "final",
+        "evidence",
+        "id",
+        "actorId",
+        "endedEarlyAt",
+      ]) {
+        expect(hidden?.ticket).not.toHaveProperty(key);
+      }
+      expect(await publishedTicket(earlier.slug, true)).toMatchObject({
+        result: { timing: "failed", change: null },
+        final: "proceed",
+      });
+      expect(await nextBlindTicket(1)).toMatchObject({
+        slug: later.slug,
+        next: 2,
+      });
+
+      const signature = historical[0].rpc.transaction.signatures[0];
+      await testSql`insert into coldfeet.evidence_checks
+        (participation_id, sequence, address, side, starts_at, ends_at, outcome, effective_outcome, scan)
+        values (${first}, 1, ${quote}, 'buy', now() - interval '5 minutes', now(), 'found', 'found',
+          ${testSql.json({ matches: [{ signature }] })})`;
+      expect(await publishedTicket(later.slug)).toMatchObject({
+        disclosed: {},
+        result: { change: "-5" },
+      });
+      expect((await publishedTicket(later.slug))?.disclosed).toEqual({});
+      const changed = await publishTicket(pilotOwner.id, first, {
+        ...consent,
+        fields: { ...fields, note: true, address: true, signature: true },
+      });
+      expect(changed.slug).toBe(later.slug);
+      expect((await publishedTicket(later.slug))?.disclosed).toEqual({
+        note: "Keep this private.",
+        address: quote,
+        signature,
+      });
+      expect((await nextBlindTicket(1))?.ticket.disclosed).toEqual({
+        note: "Keep this private.",
+      });
+
+      await expect(withdrawTicket(stranger, first)).rejects.toMatchObject({
+        status: 404,
+      });
+      await withdrawTicket(pilotOwner.id, first);
+      expect(await publishedTicket(later.slug)).toBeNull();
+      expect(await publishedTicket(later.slug, true)).toBeNull();
+      expect(await nextBlindTicket(1)).toMatchObject({
+        slug: earlier.slug,
+        next: null,
+      });
+      const republished = await publishTicket(pilotOwner.id, first, consent);
+      expect(republished.slug).not.toBe(later.slug);
+      expect(await publishedTicket(later.slug)).toBeNull();
+      await deleteTicket(pilotOwner.id, first);
+      expect(await publishedTicket(republished.slug)).toBeNull();
+      await withdrawTicket(pilotOwner.id, second);
+      expect(await nextBlindTicket(0)).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 

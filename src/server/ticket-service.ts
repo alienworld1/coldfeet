@@ -456,7 +456,11 @@ export async function getTicket(
   };
 }
 
-async function ownedParticipation(tx: Transaction, actor: string, id: string) {
+export async function ownedParticipation(
+  tx: Transaction,
+  actor: string,
+  id: string,
+) {
   const [owned] = await tx.execute<{
     deadline: string;
     endedEarlyAt: string | null;

@@ -29,6 +29,13 @@
       "when": 1796836727625,
       "tag": "0003_iceboxes_telegram",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796889984472,
+      "tag": "0004_ticket_publications",
+      "breakpoints": true
     }
   ]
 }

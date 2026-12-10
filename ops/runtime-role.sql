@@ -16,6 +16,9 @@ grant update (ended_early_at) on coldfeet.participations to coldfeet_app;
 grant update (series) on coldfeet.charts to coldfeet_app;
 grant update (reflection, revealed_at, final, adherence, reported_action, reported_at)
   on coldfeet.decisions to coldfeet_app;
+grant select, insert on coldfeet.publications to coldfeet_app;
+grant update (slug, include_note, include_amount, include_address, include_signature,
+  blind_consent, published_at, withdrawn_at) on coldfeet.publications to coldfeet_app;
 grant delete on coldfeet.cooldowns, coldfeet.participations, coldfeet.sessions, coldfeet.actors, coldfeet.icebox_departures to coldfeet_app;
 grant select, insert on coldfeet.iceboxes, coldfeet.icebox_departures, coldfeet.link_challenges,
   coldfeet.telegram_cards, coldfeet.telegram_identities, coldfeet.telegram_selections,

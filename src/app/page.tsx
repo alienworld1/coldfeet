@@ -28,6 +28,10 @@ export default async function Home({
             Almost did something <span>stupid?</span>
           </h1>
           <p>Put that decision on ice. Give it a minute.</p>
+          <a className="text-action mt-2" href="/blind">
+            Blind Thaw{" "}
+            <span className="font-normal">· Try a real past ticket.</span>
+          </a>
         </div>
         <div className="hero-art" aria-hidden="true">
           <svg viewBox="0 0 300 220" fill="none">
@@ -64,10 +68,12 @@ export default async function Home({
           <Mascot className="hero-mascot" />
         </div>
       </div>
-      <StartTicket
-        initialToken={token.success ? token.data : undefined}
-        initialDuration={duration}
-      />
+      <div id="freeze">
+        <StartTicket
+          initialToken={token.success ? token.data : undefined}
+          initialDuration={duration}
+        />
+      </div>
       {tickets.length > 0 && (
         <section className="returning" aria-labelledby="returning-title">
           <h2 id="returning-title">Your tickets</h2>

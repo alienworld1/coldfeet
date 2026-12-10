@@ -30,6 +30,17 @@ export function marketKey() {
     .parse(process.env.COINGECKO_API_KEY || process.env.COINGECKO_PRO_API_KEY);
 }
 
+export function sharingEnabled() {
+  return process.env.COINGECKO_SHARING_ENABLED === "true";
+}
+
+const pilotOrder = z.array(z.uuid()).max(100);
+
+export function blindPilotOrder() {
+  const order = process.env.BLIND_THAW_PILOT_TICKETS?.trim();
+  return order ? pilotOrder.parse(order.split(",").map((id) => id.trim())) : [];
+}
+
 export function workerSecret() {
   return secret.parse(process.env.WORKER_SECRET);
 }

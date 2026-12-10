@@ -222,6 +222,20 @@ export const decisions = app.table(
   ],
 );
 
+export const publications = app.table("publications", {
+  participationId: uuid("participation_id")
+    .primaryKey()
+    .references(() => participations.id, { onDelete: "cascade" }),
+  slug: uuid().notNull().unique().defaultRandom(),
+  includeNote: boolean("include_note").notNull(),
+  includeAmount: boolean("include_amount").notNull(),
+  includeAddress: boolean("include_address").notNull(),
+  includeSignature: boolean("include_signature").notNull(),
+  blindConsent: boolean("blind_consent").notNull(),
+  publishedAt: time("published_at").notNull().defaultNow(),
+  withdrawnAt: time("withdrawn_at"),
+});
+
 export const charts = app.table("charts", {
   cooldownId: uuid("cooldown_id")
     .primaryKey()

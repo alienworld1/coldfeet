@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { money, percent } from "@/lib/format";
+import { timingLabels } from "@/lib/sharing";
 import { movement, type MarketAttempt, type TicketView } from "@/lib/tickets";
 import { ClientError, responseJson } from "./http-client";
 import { Rollercoaster } from "./rollercoaster";
@@ -20,7 +21,6 @@ export function TicketResult({
     | "start"
     | "result"
     | "startsAt"
-    | "endedEarlyAt"
     | "mint"
     | "pool"
     | "poolSide"
@@ -28,20 +28,13 @@ export function TicketResult({
     | "symbol"
     | "venue"
     | "poolCreatedAt"
-  >;
-  refresh: () => void;
-  refreshing: boolean;
+  > & { endedEarlyAt?: string | null };
+  refresh?: () => void;
+  refreshing?: boolean;
 }) {
   const result = ticket.result;
   const expiry = result?.expiry;
-  const timingLabel =
-    result &&
-    {
-      on_time: "On-time sample",
-      late: "Sampled after the deadline",
-      missing: "Expiry price unavailable",
-      failed: "Expiry request failed",
-    }[result.timing];
+  const timingLabel = result && timingLabels[result.timing];
   const direction = result && movement(result.change);
   const headline = !result
     ? "Expiry sample pending"
@@ -69,7 +62,7 @@ export function TicketResult({
           {expiry?.freshness === "stale" && " · Stale provider data"}
         </p>
       )}
-      {(!result || ticket.chart.status === "pending") && (
+      {refresh && (!result || ticket.chart.status === "pending") && (
         <button
           type="button"
           className="text-action"

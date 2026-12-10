@@ -395,6 +395,7 @@
     @apply text-sm font-semibold text-muted;
   }
   .ticket-intent h2 {
+    overflow-wrap: anywhere;
     @apply mt-1 break-words text-[clamp(1.75rem,5vw,2rem)] leading-tight font-bold tracking-tight;
   }
   .ticket-intent h2 span {
