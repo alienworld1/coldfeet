@@ -242,7 +242,7 @@ test("two actors verify Blind Thaw, Open Record and both owner PNGs on the produ
     await expect(
       anonymous.getByText("Intend to buy", { exact: true }),
     ).toBeVisible();
-    await expect(anonymous.getByText("Your choice · Wait")).toBeVisible();
+    await expect(anonymous.getByText(/Your choice\s*Wait/)).toBeVisible();
     await expect(
       anonymous.getByRole("link", { name: "Open in Jupiter" }),
     ).toHaveCount(0);
@@ -273,9 +273,7 @@ test("two actors verify Blind Thaw, Open Record and both owner PNGs on the produ
 
     const staleTab = await page.context().newPage();
     await staleTab.goto(page.url());
-    await staleTab
-      .getByText("Open Record · Published", { exact: true })
-      .click();
+    await staleTab.getByText(/Open Record\s*Published/).click();
 
     await sharing.getByRole("button", { name: "Withdraw publication" }).click();
     await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();

@@ -23,24 +23,20 @@ export function PublishedPaper({
       amount={ticket.disclosed.amount}
       state={revealed ? "opened" : "reflection"}
     >
-      <dl className="measurements">
+      <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <dt>Cooldown</dt>
-          <dd>{durationLabels[ticket.duration]}</dd>
-        </div>
-        <div>
-          <dt>Starting price</dt>
-          <dd>{money(ticket.start.price)}</dd>
-        </div>
-        {ticket.start.fetchedAt && (
-          <div>
-            <dt>Start sample</dt>
-            <dd>
+          <p className="label mb-1">Starting price</p>
+          <p className="reading">{money(ticket.start.price)}</p>
+          {ticket.start.fetchedAt && (
+            <p className="time-detail mt-1">
               <LocalTime value={ticket.start.fetchedAt} />
-            </dd>
-          </div>
-        )}
-      </dl>
+            </p>
+          )}
+        </div>
+        <span className="meta-chip meta-chip-mono">
+          {durationLabels[ticket.duration]} cooldown
+        </span>
+      </div>
       {children}
       <Attribution />
     </TicketPaper>
@@ -58,26 +54,30 @@ export function PublishedResult({
     <section className="mt-4 space-y-3 border-t border-[var(--border)] pt-4">
       {heading}
       <TicketResult ticket={ticket} />
-      <div>
-        <h3 className="font-semibold">Participant’s decision</h3>
-        <p>
+      <div className="meta-pair">
+        <span className="text-muted">Participant’s decision</span>
+        <span className="font-semibold">
           {ticket.final
             ? finalLabels[ticket.side][ticket.final]
             : "No decision recorded"}
-        </p>
+        </span>
       </div>
       {(ticket.disclosed.address || ticket.disclosed.signature) && (
         <dl className="measurements">
           {ticket.disclosed.address && (
             <div>
               <dt>Monitored wallet address</dt>
-              <dd className="break-all">{ticket.disclosed.address}</dd>
+              <dd className="break-all font-mono text-xs">
+                {ticket.disclosed.address}
+              </dd>
             </div>
           )}
           {ticket.disclosed.signature && (
             <div>
               <dt>Transaction signature</dt>
-              <dd className="break-all">{ticket.disclosed.signature}</dd>
+              <dd className="break-all font-mono text-xs">
+                {ticket.disclosed.signature}
+              </dd>
             </div>
           )}
         </dl>

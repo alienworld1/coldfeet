@@ -78,7 +78,7 @@ export function BlindThaw({
   return (
     <PublishedPaper ticket={revealed?.ticket ?? ticket} revealed={!!revealed}>
       {revealed ? (
-        <>
+        <div className="reveal-enter">
           <PublishedResult
             ticket={revealed.ticket}
             heading={
@@ -87,7 +87,10 @@ export function BlindThaw({
               </h3>
             }
           />
-          <p className="time-detail mt-3">Your choice · {revealed.choice}</p>
+          <div className="meta-pair mt-3">
+            <span className="text-muted">Your choice</span>
+            <span className="font-medium">{revealed.choice}</span>
+          </div>
           <div className="mt-4 flex flex-wrap gap-2">
             {next !== null && (
               <a
@@ -108,13 +111,13 @@ export function BlindThaw({
               Open Record
             </a>
           </div>
-        </>
+        </div>
       ) : (
         <section className="mt-4 space-y-3" aria-labelledby="blind-choice">
           <h3 id="blind-choice" className="section-heading">
             What would you have done?
           </h3>
-          <div className="flex flex-wrap gap-2">
+          <div className="grid gap-2.5 sm:grid-cols-2">
             <button
               type="button"
               className="action action-primary"

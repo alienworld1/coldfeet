@@ -7,11 +7,13 @@ export function ConfirmAction({
   description,
   onConfirm,
   disabled,
+  destructive = false,
 }: {
   label: string;
   description: string;
   onConfirm: () => void;
   disabled: boolean;
+  destructive?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
@@ -20,7 +22,7 @@ export function ConfirmAction({
     <>
       <button
         type="button"
-        className="text-action"
+        className={destructive ? "text-action action-danger" : "text-action"}
         disabled={disabled}
         onClick={() => dialog.current?.showModal()}
       >

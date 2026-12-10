@@ -1,6 +1,13 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, ExternalLink, Snowflake } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  ChevronDown,
+  ExternalLink,
+  Snowflake,
+} from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -67,6 +74,7 @@ export function TicketJourney({
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
+  const savedTimer = useRef<number | null>(null);
   const sync = useRef<{ server: number; browser: number } | null>(null);
   const current = useRef<AbortController | null>(null);
   const sending = useRef(false);
@@ -84,6 +92,18 @@ export function TicketJourney({
   const awaitingThaw =
     ticket.state === "ready" || ticket.state === "ended_early";
   const endedEarly = ticket.endedEarlyAt !== null;
+  const windowSeconds = Math.max(
+    1,
+    Math.round(
+      (Date.parse(ticket.deadline) -
+        Date.parse(ticket.icebox?.joinedAt ?? ticket.startsAt)) /
+        1000,
+    ),
+  );
+  const elapsedPct = Math.min(
+    100,
+    Math.max(0, ((windowSeconds - seconds) / windowSeconds) * 100),
+  );
 
   const accept = useCallback((view: TicketView) => {
     sync.current = {
@@ -130,7 +150,13 @@ export function TicketJourney({
     [accept, ticketPath],
   );
 
-  useEffect(() => () => current.current?.abort(), []);
+  useEffect(
+    () => () => {
+      current.current?.abort();
+      if (savedTimer.current !== null) window.clearTimeout(savedTimer.current);
+    },
+    [],
+  );
   useEffect(() => {
     if (!active) return;
     const expire = () => {
@@ -245,13 +271,16 @@ export function TicketJourney({
         const view = await responseJson<TicketView>(response);
         accept(view);
         if (method === "PATCH") {
-          setSaved(
+          const message =
             data && "action" in data && data.action === "endEarly"
               ? view.endedEarlyAt
                 ? "Wait ended early."
                 : "Your wait is already over."
-              : "Saved.",
-          );
+              : "Saved.";
+          setSaved(message);
+          if (savedTimer.current !== null)
+            window.clearTimeout(savedTimer.current);
+          savedTimer.current = window.setTimeout(() => setSaved(""), 2500);
         }
       }
     } catch (err) {
@@ -302,8 +331,8 @@ export function TicketJourney({
         state={reflecting && !opened ? "reflection" : ticket.state}
       >
         {ticket.icebox && (
-          <div className="mb-4 space-y-1">
-            <p className="label">Your Icebox wait</p>
+          <div className="mb-4 space-y-1 rounded-lg bg-[var(--surface-muted)] p-3">
+            <p className="label mb-0.5">Your Icebox wait</p>
             <p className="time-detail">
               <LocalTime value={ticket.icebox.joinedAt} /> to{" "}
               <LocalTime value={ticket.endedEarlyAt ?? ticket.deadline} />
@@ -331,7 +360,13 @@ export function TicketJourney({
             >
               {clockLabel(seconds, ticket.duration >= 3600)}
             </p>
-            <p className="time-detail">
+            <div className="frost-progress" aria-hidden="true">
+              <div
+                className="frost-progress-fill"
+                style={{ width: `${elapsedPct.toFixed(1)}%` }}
+              />
+            </div>
+            <p className="time-detail mt-3">
               Ready at <LocalTime value={ticket.deadline} />
             </p>
             {seconds > 0 ? (
@@ -380,7 +415,7 @@ export function TicketJourney({
           </>
         )}
         {awaitingThaw && reflecting && (
-          <>
+          <div className="reveal-enter">
             <h3 ref={heading} tabIndex={-1} className="section-heading">
               Well? Still want it?
             </h3>
@@ -406,19 +441,21 @@ export function TicketJourney({
                 <ArrowRight size={16} aria-hidden="true" />
               </button>
             </div>
-          </>
+          </div>
         )}
         {ticket.state === "opened" && (
-          <>
+          <div className="reveal-enter">
             <h3 ref={heading} tabIndex={-1} className="section-heading">
               Market result
             </h3>
-            <p className="time-detail">
-              Before opening ·{" "}
-              {ticket.reflection === "skip"
-                ? "Skipped"
-                : reflectionLabels[ticket.side][ticket.reflection]}
-            </p>
+            <div className="meta-pair mt-3">
+              <span className="text-muted">Before opening</span>
+              <span className="font-medium">
+                {ticket.reflection === "skip"
+                  ? "Skipped"
+                  : reflectionLabels[ticket.side][ticket.reflection]}
+              </span>
+            </div>
             <TicketResult
               ticket={ticket}
               refresh={() => refresh(true)}
@@ -429,29 +466,40 @@ export function TicketJourney({
               refresh={() => refresh(true)}
               refreshing={refreshing}
             />
-            <section className="mt-5 space-y-2 border-t border-[var(--border)] pt-4">
-              <h3 className="font-semibold">What will you do?</h3>
+            <section className="mt-5 space-y-2.5 border-t border-[var(--border)] pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-semibold">What will you do?</h3>
+                {saved && (
+                  <span className="saved-pill" aria-hidden="true">
+                    <Check size={13} /> {saved}
+                  </span>
+                )}
+              </div>
               <div
                 aria-label="Final decision"
                 className="flex flex-wrap gap-2"
                 role="group"
               >
-                {finalChoices.map((choice) => (
-                  <button
-                    key={choice}
-                    className="action action-secondary text-sm"
-                    type="button"
-                    disabled={submitting}
-                    aria-pressed={ticket.final === choice}
-                    onClick={() => update({ action: "final", value: choice })}
-                  >
-                    {finalLabels[ticket.side][choice]}
-                  </button>
-                ))}
+                {finalChoices.map((choice) => {
+                  const selected = ticket.final === choice;
+                  return (
+                    <button
+                      key={choice}
+                      className="action action-secondary text-sm"
+                      type="button"
+                      disabled={submitting}
+                      aria-pressed={selected}
+                      onClick={() => update({ action: "final", value: choice })}
+                    >
+                      {selected && <Check size={15} aria-hidden="true" />}
+                      {finalLabels[ticket.side][choice]}
+                    </button>
+                  );
+                })}
               </div>
               {ticket.final === "proceed" && (
                 <a
-                  className="text-action"
+                  className="action action-secondary mt-1 text-sm"
                   href="https://jup.ag/swap"
                   target="_blank"
                   rel="noopener noreferrer"
@@ -461,7 +509,7 @@ export function TicketJourney({
                 </a>
               )}
             </section>
-          </>
+          </div>
         )}
         {error && (
           <p role="alert" className="notice">
@@ -498,62 +546,83 @@ export function TicketJourney({
           </section>
         )}
         <section className="self-report-grid" aria-label="Self-report">
-          <label className="grid gap-1 text-sm font-semibold">
-            Did you stick with it?
-            <select
-              className="action action-secondary bg-surface text-left"
-              value={ticket.adherence ?? ""}
-              disabled={submitting}
-              onChange={(event) =>
-                update({
-                  action: "adherence",
-                  value:
-                    adherenceChoices.find(
-                      (choice) => choice === event.target.value,
-                    ) ?? null,
-                })
-              }
-            >
-              <option value="">No answer</option>
-              {adherenceChoices.map((choice) => (
-                <option
-                  key={choice}
-                  value={choice}
-                  disabled={active && choice === "held"}
-                >
-                  {choice === "held" ? "Held" : "Caved"}
-                </option>
-              ))}
-            </select>
+          <label className="grid gap-1.5 text-sm font-semibold">
+            <span>Did you stick with it?</span>
+            <div className="select-wrap">
+              <select
+                className="select-control"
+                value={ticket.adherence ?? ""}
+                disabled={submitting}
+                onChange={(event) =>
+                  update({
+                    action: "adherence",
+                    value:
+                      adherenceChoices.find(
+                        (choice) => choice === event.target.value,
+                      ) ?? null,
+                  })
+                }
+              >
+                <option value="">No answer</option>
+                {adherenceChoices.map((choice) => (
+                  <option
+                    key={choice}
+                    value={choice}
+                    disabled={active && choice === "held"}
+                  >
+                    {choice === "held" ? "Held" : "Caved"}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                size={16}
+                className="select-chevron"
+                aria-hidden="true"
+              />
+            </div>
           </label>
-          <label className="grid gap-1 text-sm font-semibold">
-            {active ? "Report an early trade" : "Report a trade"}
-            <select
-              className="action action-secondary bg-surface text-left"
-              value={ticket.reportedAction ?? ""}
-              disabled={submitting}
-              onChange={(event) =>
-                update({
-                  action: "report",
-                  value:
-                    reportChoices.find(
-                      (choice) => choice === event.target.value,
-                    ) ?? null,
-                })
-              }
-            >
-              <option value="">No report</option>
-              {reportChoices.map((choice) => (
-                <option key={choice} value={choice}>
-                  {choice === "bought" ? "I bought" : "I sold"}
-                </option>
-              ))}
-            </select>
+          <label className="grid gap-1.5 text-sm font-semibold">
+            <span>{active ? "Report an early trade" : "Report a trade"}</span>
+            <div className="select-wrap">
+              <select
+                className="select-control"
+                value={ticket.reportedAction ?? ""}
+                disabled={submitting}
+                onChange={(event) =>
+                  update({
+                    action: "report",
+                    value:
+                      reportChoices.find(
+                        (choice) => choice === event.target.value,
+                      ) ?? null,
+                  })
+                }
+              >
+                <option value="">No report</option>
+                {reportChoices.map((choice) => (
+                  <option key={choice} value={choice}>
+                    {choice === "bought" ? "I bought" : "I sold"}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                size={16}
+                className="select-chevron"
+                aria-hidden="true"
+              />
+            </div>
           </label>
           {ticket.reportedAt && (
             <p className="time-detail sm:col-span-2">
               Reported <LocalTime value={ticket.reportedAt} />
             </p>
+          )}
+          {saved && !opened && (
+            <div className="sm:col-span-2" aria-hidden="true">
+              <span className="saved-pill">
+                <Check size={13} /> {saved}
+              </span>
+            </div>
           )}
         </section>
         <p className="sr-only" role="status">
@@ -570,7 +639,9 @@ export function TicketJourney({
           )}
         <Attribution />
       </TicketPaper>
-      <div className="mx-auto mt-4 flex w-full max-w-[440px] flex-wrap justify-between gap-x-4">
+      <div
+        className={`mx-auto mt-4 flex w-full flex-wrap items-center justify-between gap-x-4 ${opened ? "max-w-[600px]" : "max-w-[440px]"}`}
+      >
         {active && seconds > 0 && (
           <ConfirmAction
             label="End wait early"
@@ -581,6 +652,7 @@ export function TicketJourney({
         )}
         <ConfirmAction
           label="Delete ticket"
+          destructive
           description="This permanently removes the ticket from My Record and any public link. Downloaded images and other copies can’t be recalled."
           disabled={submitting}
           onConfirm={() => void mutate("", "DELETE")}

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { BlindReplay } from "@/components/blind-replay";
 import { BlindThaw } from "@/components/blind-thaw";
+import { Mascot } from "@/components/mascot";
 import { nextBlindReplay } from "@/server/blind-replay";
 import { blindPilotOrder, sharingEnabled } from "@/server/config";
 import { nextBlindTicket } from "@/server/publication-service";
@@ -25,8 +26,9 @@ export default async function BlindPage({
         {example ? (
           <BlindThaw key={example.slug} {...example} />
         ) : (
-          <div className="mx-auto max-w-lg space-y-4">
-            <p>No public tickets yet.</p>
+          <div className="mx-auto max-w-lg space-y-4 rounded-xl border border-[var(--border)] bg-surface p-6">
+            <Mascot pose="missing" className="size-16" />
+            <p className="text-muted">No public tickets yet.</p>
             <Link
               className="action action-primary"
               href="/#freeze"
@@ -46,8 +48,11 @@ export default async function BlindPage({
       {replay ? (
         <BlindReplay key={replay.token} replay={replay} />
       ) : (
-        <div className="mx-auto max-w-lg space-y-4">
-          <p>Couldn&apos;t load a recent Solana market moment.</p>
+        <div className="mx-auto max-w-lg space-y-4 rounded-xl border border-[var(--border)] bg-surface p-6">
+          <Mascot pose="missing" className="size-16" />
+          <p className="text-muted">
+            Couldn&apos;t load a recent Solana market moment.
+          </p>
           <div className="flex flex-wrap gap-2">
             <a className="action action-secondary" href="/blind">
               Try again

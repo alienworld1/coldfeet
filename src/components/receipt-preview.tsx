@@ -1,5 +1,6 @@
 "use client";
 
+import { Check, ChevronDown, Copy, Download, Eye } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { formatTextSummary } from "@/lib/sharing";
@@ -27,11 +28,21 @@ export function ReceiptPreview({
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
+  const [copiedKind, setCopiedKind] = useState<
+    "standard" | "confession" | null
+  >(null);
   const [error, setError] = useState("");
   const formRef = useRef<HTMLFormElement>(null);
   const request = useRef<AbortController | null>(null);
+  const copyTimer = useRef<number | null>(null);
 
-  useEffect(() => () => request.current?.abort(), []);
+  useEffect(
+    () => () => {
+      request.current?.abort();
+      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+    },
+    [],
+  );
   useEffect(
     () => () => {
       if (preview) URL.revokeObjectURL(preview.url);
@@ -102,6 +113,9 @@ export function ReceiptPreview({
       setStatus(
         kind === "confession" ? "Confession copied." : "Summary copied.",
       );
+      setCopiedKind(kind);
+      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+      copyTimer.current = window.setTimeout(() => setCopiedKind(null), 2000);
     } catch {
       setError("Couldn't copy the summary. Try again.");
     }
@@ -109,7 +123,7 @@ export function ReceiptPreview({
 
   return (
     <details
-      className="market-details"
+      className="market-details disclosure"
       onToggle={(event) => {
         if (!event.currentTarget.open) {
           request.current?.abort();
@@ -119,8 +133,15 @@ export function ReceiptPreview({
         }
       }}
     >
-      <summary>Receipt</summary>
-      <div className="mt-2 space-y-3">
+      <summary>
+        <span>Receipt</span>
+        <ChevronDown
+          size={15}
+          className="disclosure-chevron"
+          aria-hidden="true"
+        />
+      </summary>
+      <div className="mt-2 space-y-3 pb-2">
         {!marketIncluded && (
           <p className="time-detail">
             Exports your decision record without market prices.
@@ -133,6 +154,7 @@ export function ReceiptPreview({
           onChange={() => {
             setPreview(null);
             setStatus("");
+            setCopiedKind(null);
             setError("");
           }}
           onSubmit={(event) => void generate(event)}
@@ -144,14 +166,20 @@ export function ReceiptPreview({
           >
             <DisclosureOptions available={fields} />
             <div className="flex flex-wrap gap-2">
-              <button type="submit" className="action action-secondary">
+              <button type="submit" className="action action-secondary text-sm">
+                <Eye size={16} aria-hidden="true" />
                 Preview receipt
               </button>
               <button
                 type="button"
-                className="action action-secondary"
+                className="action action-secondary text-sm"
                 onClick={() => void copySummary("standard")}
               >
+                {copiedKind === "standard" ? (
+                  <Check size={16} aria-hidden="true" />
+                ) : (
+                  <Copy size={16} aria-hidden="true" />
+                )}
                 Copy summary
               </button>
               {confess && (
@@ -159,15 +187,20 @@ export function ReceiptPreview({
                   <button
                     type="submit"
                     value="confession"
-                    className="action action-secondary"
+                    className="action action-secondary text-sm"
                   >
                     Confess &amp; Export
                   </button>
                   <button
                     type="button"
-                    className="action action-secondary"
+                    className="action action-secondary text-sm"
                     onClick={() => void copySummary("confession")}
                   >
+                    {copiedKind === "confession" ? (
+                      <Check size={16} aria-hidden="true" />
+                    ) : (
+                      <Copy size={16} aria-hidden="true" />
+                    )}
                     Copy confession
                   </button>
                 </>
@@ -191,10 +224,10 @@ export function ReceiptPreview({
           </p>
         )}
         {preview && (
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <Image
               unoptimized
-              className="mx-auto h-auto w-full max-w-[360px] rounded-xl"
+              className="mx-auto h-auto w-full max-w-[360px] rounded-xl border border-[var(--border)] shadow-md"
               width={1080}
               height={1350}
               src={preview.url}
@@ -214,6 +247,7 @@ export function ReceiptPreview({
                   : "coldfeet-receipt.png"
               }
             >
+              <Download size={16} aria-hidden="true" />
               Download PNG
             </a>
           </div>

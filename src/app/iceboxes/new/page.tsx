@@ -17,17 +17,17 @@ export default async function NewIcebox({
   );
   return (
     <main className="shell home" id="main">
-      <div className="hero">
-        <div>
+      <div className="home-top">
+        <div className="hero-copy">
           <h1>Create an Icebox</h1>
           <p>Share one cooldown. Everyone keeps their own ticket.</p>
         </div>
+        <StartTicket
+          shared
+          initialToken={token.success ? token.data : undefined}
+          initialDuration={duration}
+        />
       </div>
-      <StartTicket
-        shared
-        initialToken={token.success ? token.data : undefined}
-        initialDuration={duration}
-      />
     </main>
   );
 }

@@ -166,7 +166,10 @@ test("sell ticket keeps its original window after early exit and supports deleti
   await page.getByRole("link", { name: "My Record" }).click();
   await expect(page.getByRole("heading", { name: "My Record" })).toBeVisible();
   await page.getByText("1 ticket", { exact: true }).click();
-  await expect(page.getByText(/1 caved · 0 unanswered out of 1/)).toBeVisible();
+  const waits = page.getByRole("region", { name: "Self-reported waits" });
+  await expect(waits.getByText("1 caved")).toBeVisible();
+  await expect(waits.getByText("0 unanswered")).toBeVisible();
+  await expect(waits.getByText("out of 1")).toBeVisible();
   const row = page.getByRole("link", { name: /Almost sold/ });
   await expect(row).toContainText("Ended early");
   await row.click();
@@ -247,7 +250,7 @@ test("reload resumes at expiry and a failed chart leaves the final decision avai
     page.getByRole("button", { name: "Pass", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByLabel("Did you stick with it?")).toHaveValue("held");
-  await expect(page.getByText("Before opening · Skipped")).toBeVisible();
+  await expect(page.getByText(/Before opening\s*Skipped/)).toBeVisible();
 });
 
 test("private wallet evidence appears after Thaw and leaves the final decision available", async ({

@@ -6,9 +6,11 @@ import { useEffect, useRef, useState } from "react";
 export function HoldButton({
   submit,
   disabled,
+  busy = false,
 }: {
   submit: () => void;
   disabled: boolean;
+  busy?: boolean;
 }) {
   const timer = useRef<number | null>(null);
   const pointerId = useRef<number | null>(null);
@@ -66,8 +68,16 @@ export function HoldButton({
       }}
     >
       <span>
-        <Snowflake size={18} aria-hidden="true" />{" "}
-        {holding ? "Holding…" : "Put it on ice"}
+        <Snowflake
+          size={18}
+          aria-hidden="true"
+          className={busy ? "animate-spin" : undefined}
+        />{" "}
+        {busy
+          ? "Putting it on ice…"
+          : holding
+            ? "Keep holding…"
+            : "Put it on ice"}
       </span>
     </button>
   );

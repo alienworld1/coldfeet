@@ -1,5 +1,6 @@
 "use client";
 
+import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -208,40 +209,27 @@ export function BlindReplay({ replay }: { replay: ReplayStart }) {
       asset={replay.asset}
       side={replay.side}
       reason={replay.prompt}
+      stampText={revealed ? "Opened" : "Market replay"}
       state={revealed ? "opened" : "reflection"}
     >
-      <dl className="measurements">
+      <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <dt>Type</dt>
-          <dd>Market replay</dd>
-        </div>
-        <div>
-          <dt>Cooldown</dt>
-          <dd>{durationLabels[replay.duration]}</dd>
-        </div>
-        <div>
-          <dt>Starting price</dt>
-          <dd>{money(replay.startPrice)}</dd>
-        </div>
-        <div>
-          <dt>Start candle</dt>
-          <dd>
+          <p className="label mb-1">Starting price</p>
+          <p className="reading">{money(replay.startPrice)}</p>
+          <p className="time-detail mt-1">
             <LocalTime value={replay.startCandleAt} />
-          </dd>
+          </p>
         </div>
-        {replay.priorChange !== null && replay.priorMinutes !== null && (
-          <div>
-            <dt>Prior {replay.priorMinutes}m</dt>
-            <dd>{percent(replay.priorChange)}</dd>
-          </div>
-        )}
-      </dl>
+        <span className="meta-chip meta-chip-mono">
+          {durationLabels[replay.duration]} cooldown
+        </span>
+      </div>
       {replay.priorCandles.length >= 2 && (
-        <div className="mt-3 rounded-lg bg-[var(--surface-muted)] p-3">
+        <div className="mt-4 rounded-lg bg-[var(--surface-muted)] p-3">
           <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs font-semibold text-muted">
             <span>Before the pause</span>
             {replay.priorChange !== null && replay.priorMinutes !== null && (
-              <span className="font-mono">
+              <span className="font-mono text-foreground">
                 Prior {replay.priorMinutes}m: {percent(replay.priorChange)}
               </span>
             )}
@@ -250,7 +238,7 @@ export function BlindReplay({ replay }: { replay: ReplayStart }) {
         </div>
       )}
       {revealed ? (
-        <section className="mt-4 space-y-3 border-t border-[var(--border)] pt-4">
+        <section className="reveal-enter mt-4 space-y-3 border-t border-[var(--border)] pt-4">
           <h3 ref={heading} tabIndex={-1} className="section-heading">
             Market result
           </h3>
@@ -261,24 +249,24 @@ export function BlindReplay({ replay }: { replay: ReplayStart }) {
                 : "Price change unavailable"}
             </p>
             {reaction && <p className="result-wit">{reaction}</p>}
-            <p className="time-detail mt-1">
+            <div className="meta-strip mt-2">
               {direction && direction !== "unavailable" && (
-                <span className="capitalize">{direction} · </span>
+                <span className="meta-chip capitalize">{direction}</span>
               )}
-              OHLCV candle close
-            </p>
+              <span className="meta-chip">Candle close</span>
+            </div>
             <div className="observation-grid">
               <section className="observation">
-                <h4 className="label">Start candle</h4>
+                <h4 className="label mb-1">Start candle</h4>
                 <p className="reading">{money(replay.startPrice)}</p>
-                <p className="time-detail mt-2">
+                <p className="time-detail mt-1.5">
                   <LocalTime value={replay.startCandleAt} />
                 </p>
               </section>
               <section className="observation">
-                <h4 className="label">Expiry candle</h4>
+                <h4 className="label mb-1">Expiry candle</h4>
                 <p className="reading">{money(revealed.data.expiryPrice)}</p>
-                <p className="time-detail mt-2">
+                <p className="time-detail mt-1.5">
                   {revealed.data.expiryCandleAt ? (
                     <LocalTime value={revealed.data.expiryCandleAt} />
                   ) : (
@@ -302,16 +290,27 @@ export function BlindReplay({ replay }: { replay: ReplayStart }) {
                 },
               }}
             />
-            <details className="market-details">
-              <summary>Tracked pool</summary>
-              <dl className="measurements">
+            <details className="market-details disclosure">
+              <summary>
+                <span>Tracked pool</span>
+                <ChevronDown
+                  size={15}
+                  className="disclosure-chevron"
+                  aria-hidden="true"
+                />
+              </summary>
+              <dl className="measurements pb-2">
                 <div>
                   <dt>Mint</dt>
-                  <dd className="break-all">{replay.asset.mint}</dd>
+                  <dd className="break-all font-mono text-xs">
+                    {replay.asset.mint}
+                  </dd>
                 </div>
                 <div>
                   <dt>Pool</dt>
-                  <dd className="break-all">{replay.asset.pool}</dd>
+                  <dd className="break-all font-mono text-xs">
+                    {replay.asset.pool}
+                  </dd>
                 </div>
                 {replay.asset.venue && (
                   <div>
@@ -330,7 +329,10 @@ export function BlindReplay({ replay }: { replay: ReplayStart }) {
               </dl>
             </details>
           </div>
-          <p className="time-detail mt-3">Your choice · {revealed.choice}</p>
+          <div className="meta-pair mt-3">
+            <span className="text-muted">Your choice</span>
+            <span className="font-medium">{revealed.choice}</span>
+          </div>
           <div className="mt-4 flex flex-wrap gap-2">
             <a
               className="action action-primary"
@@ -355,7 +357,7 @@ export function BlindReplay({ replay }: { replay: ReplayStart }) {
           <h3 id="blind-choice" className="section-heading">
             What would you do right here?
           </h3>
-          <div className="flex flex-wrap gap-2">
+          <div className="grid gap-2.5 sm:grid-cols-2">
             <button
               type="button"
               className="action action-primary"

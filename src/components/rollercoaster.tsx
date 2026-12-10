@@ -16,20 +16,16 @@ const PriceChart = dynamic(
   },
 );
 
-function CandleReading({
+function CandleWindow({
   candle,
   interval,
-  price,
 }: {
   candle: Candle;
   interval: number;
-  price: string;
 }) {
   return (
     <>
-      <strong>{money(price)}</strong> ·{" "}
-      <LocalTime value={new Date(candle.startsAtMs).toISOString()} />
-      {" to "}
+      <LocalTime value={new Date(candle.startsAtMs).toISOString()} /> to{" "}
       <LocalTime
         value={new Date(candle.startsAtMs + interval * 60_000).toISOString()}
       />
@@ -70,10 +66,10 @@ export function Rollercoaster({
       {chart.status === "ready" && (
         <>
           <p className="time-detail">
-            {chart.series.candles.length} of {chart.series.expected} complete{" "}
-            {chart.series.intervalMinutes}-minute intervals observed.
+            {chart.series.candles.length} of {chart.series.expected}{" "}
+            {chart.series.intervalMinutes}-minute candles.
             {chart.series.candles.length < chart.series.expected &&
-              " Gaps may reflect quiet trading or missing coverage."}
+              " Gaps reflect quiet trading or missing coverage."}
           </p>
           {chart.series.candles.length >= 2 ? (
             <PriceChart
@@ -87,28 +83,30 @@ export function Rollercoaster({
             <p className="time-detail">Too few candles to draw a price path.</p>
           )}
           {chart.series.extrema && (
-            <dl className="measurements">
-              <div>
-                <dt>Observed high</dt>
-                <dd>
-                  <CandleReading
+            <div className="observation-grid">
+              <div className="observation">
+                <p className="label mb-1">Observed high</p>
+                <p className="reading">
+                  {money(chart.series.extrema.high.high)}
+                </p>
+                <p className="time-detail mt-1">
+                  <CandleWindow
                     interval={chart.series.intervalMinutes}
                     candle={chart.series.extrema.high}
-                    price={chart.series.extrema.high.high}
                   />
-                </dd>
+                </p>
               </div>
-              <div>
-                <dt>Observed low</dt>
-                <dd>
-                  <CandleReading
+              <div className="observation">
+                <p className="label mb-1">Observed low</p>
+                <p className="reading">{money(chart.series.extrema.low.low)}</p>
+                <p className="time-detail mt-1">
+                  <CandleWindow
                     interval={chart.series.intervalMinutes}
                     candle={chart.series.extrema.low}
-                    price={chart.series.extrema.low.low}
                   />
-                </dd>
+                </p>
               </div>
-            </dl>
+            </div>
           )}
           <p className="time-detail">
             Candles fetched <LocalTime value={chart.series.fetchedAt} />

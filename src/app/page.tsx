@@ -24,69 +24,68 @@ export default async function Home({
   const pilotMode = sharingEnabled() && blindPilotOrder().length > 0;
   return (
     <main className="shell home" id="main">
-      <div className="hero">
-        <div>
+      <div className="home-top">
+        <div className="hero-copy">
           <h1>
             Almost did something <span>stupid?</span>
           </h1>
           <p>Put that decision on ice. Give it a minute.</p>
-          <section className="blind-card" aria-label="Blind Thaw">
-            <div className="blind-card-head">
-              <span className="font-mono text-xs font-semibold uppercase tracking-wide text-muted">
-                BLIND THAW
-              </span>
-              <span className="text-xs text-muted">No wallet needed</span>
-            </div>
-            <p className="mt-2 text-sm text-foreground">
-              {pilotMode
-                ? "Try a real past ticket."
-                : "See a recent Solana move with the outcome hidden. Call wait or act, then flip it over."}
-            </p>
-            <a className="action action-secondary mt-3" href="/blind">
-              Try Blind Thaw <ArrowRight size={16} aria-hidden="true" />
-            </a>
-          </section>
         </div>
-        <div className="hero-art" aria-hidden="true">
-          <svg viewBox="0 0 300 220" fill="none">
-            <path
-              d="m16 117 89-68 165 22 14 67-86 64-164-27z"
-              fill="var(--ice)"
-              stroke="var(--ice-edge)"
-            />
-            <path
-              d="m16 117 164 25 90-71-165-22zm164 25 18 60 86-64-14-67z"
-              fill="var(--ice-edge)"
-              opacity=".22"
-            />
-            <path
-              d="m180 142 18 60m-18-60 90-71m-90 71L16 117m20 28 47 7m-36 5 27 4m160-10 33-26m-22 11 20-16"
-              stroke="var(--ice-edge)"
-              strokeLinecap="round"
-            />
-            <ellipse
-              cx="148"
-              cy="119"
-              rx="52"
-              ry="11"
-              fill="var(--ice-edge)"
-              opacity=".28"
-            />
-            <path
-              d="m69 61 32-24 31 4m99 100 38-27M141 18v14m-7-7h14m98 22v18m-9-9h18M62 177v15m-8-8h16"
-              stroke="var(--ice-edge)"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-            />
-          </svg>
-          <Mascot className="hero-mascot" />
-        </div>
-      </div>
-      <div id="freeze">
         <StartTicket
+          lookupId="freeze"
           initialToken={token.success ? token.data : undefined}
           initialDuration={duration}
         />
+        <aside className="hero-aside">
+          <div className="hero-art" aria-hidden="true">
+            <svg viewBox="0 0 300 220" fill="none">
+              <path
+                d="m16 117 89-68 165 22 14 67-86 64-164-27z"
+                fill="var(--ice)"
+                stroke="var(--ice-edge)"
+              />
+              <path
+                d="m16 117 164 25 90-71-165-22zm164 25 18 60 86-64-14-67z"
+                fill="var(--ice-edge)"
+                opacity=".22"
+              />
+              <path
+                d="m180 142 18 60m-18-60 90-71m-90 71L16 117m20 28 47 7m-36 5 27 4m160-10 33-26m-22 11 20-16"
+                stroke="var(--ice-edge)"
+                strokeLinecap="round"
+              />
+              <ellipse
+                cx="148"
+                cy="119"
+                rx="52"
+                ry="11"
+                fill="var(--ice-edge)"
+                opacity=".28"
+              />
+              <path
+                d="m69 61 32-24 31 4m99 100 38-27M141 18v14m-7-7h14m98 22v18m-9-9h18M62 177v15m-8-8h16"
+                stroke="var(--ice-edge)"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+              />
+            </svg>
+            <Mascot className="hero-mascot" />
+          </div>
+          <section className="blind-card" aria-label="Blind Thaw">
+            <div className="blind-card-head">
+              <h2 className="font-display text-base font-bold">Blind Thaw</h2>
+              <span className="meta-chip">No wallet needed</span>
+            </div>
+            <p className="mt-2 text-sm text-muted">
+              {pilotMode
+                ? "Try a real past ticket before starting your own."
+                : "Test your gut on a real Solana move with the outcome hidden."}
+            </p>
+            <a className="action action-secondary mt-3 w-full" href="/blind">
+              Try a Blind Thaw <ArrowRight size={16} aria-hidden="true" />
+            </a>
+          </section>
+        </aside>
       </div>
       {tickets.length > 0 && (
         <section className="returning" aria-labelledby="returning-title">
@@ -94,16 +93,38 @@ export default async function Home({
           <ul>
             {tickets.map((ticket) => (
               <li key={ticket.id}>
-                <Link href={`/tickets/${ticket.id}`} prefetch={false}>
-                  <Snowflake size={18} aria-hidden="true" />
-                  <span>
-                    <strong>{ticket.symbol}</strong> ·{" "}
-                    {ticket.side === "buy" ? "Almost bought" : "Almost sold"}
+                <Link
+                  href={`/tickets/${ticket.id}`}
+                  prefetch={false}
+                  className={`stub-row ${ticket.ready ? "stub-row-ready" : "stub-row-ice"}`}
+                >
+                  <span className="flex min-w-0 flex-wrap items-center gap-2">
+                    <Snowflake
+                      size={16}
+                      className="shrink-0 text-muted"
+                      aria-hidden="true"
+                    />
+                    <span className="meta-chip meta-chip-mono">
+                      {ticket.symbol}
+                    </span>
+                    <span className="font-medium">
+                      {ticket.side === "buy" ? "Almost bought" : "Almost sold"}
+                    </span>
                   </span>
-                  <span className="returning-state">
-                    {ticket.ready ? "Ready to thaw" : "On ice"}
+                  <span className="flex shrink-0 items-center gap-2">
+                    <span
+                      className={
+                        ticket.ready ? "meta-chip meta-chip-ice" : "meta-chip"
+                      }
+                    >
+                      {ticket.ready ? "Ready to thaw" : "On ice"}
+                    </span>
+                    <ArrowRight
+                      size={16}
+                      className="arrow-nudge text-muted"
+                      aria-hidden="true"
+                    />
                   </span>
-                  <ArrowRight size={17} aria-hidden="true" />
                 </Link>
               </li>
             ))}

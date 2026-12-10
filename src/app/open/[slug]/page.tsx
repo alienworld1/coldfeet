@@ -20,7 +20,9 @@ export default async function OpenRecordPage({
   if (!ticket) notFound();
   return (
     <main className="shell ticket-page" id="main">
-      <h1 className="section-heading mx-auto mb-4 max-w-lg">Open Record</h1>
+      <h1 className="section-heading mx-auto mb-4 max-w-[600px]">
+        Open Record
+      </h1>
       <PublishedPaper ticket={ticket} revealed>
         <PublishedResult
           ticket={ticket}

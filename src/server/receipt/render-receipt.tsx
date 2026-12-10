@@ -312,9 +312,29 @@ function ReceiptCard({ data }: { data: Receipt }) {
             {confession ? "CONFESSION" : "TICKET / THAWED"}
           </div>
         </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-          <div style={{ color: muted, fontSize: compact ? 28 : 36 }}>
-            {intentLabel(data.side)} · {durationLabels[data.duration]} cooldown
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+              color: muted,
+              fontSize: compact ? 28 : 36,
+            }}
+          >
+            <span>{intentLabel(data.side)}</span>
+            <span
+              style={{
+                background: "#e4ebeb",
+                color: ink,
+                borderRadius: 8,
+                padding: compact ? "2px 10px" : "4px 12px",
+                fontFamily: "IBM Plex Mono",
+                fontSize: compact ? 24 : 30,
+              }}
+            >
+              {durationLabels[data.duration]} cooldown
+            </span>
           </div>
           <div
             style={{
@@ -329,13 +349,19 @@ function ReceiptCard({ data }: { data: Receipt }) {
           </div>
           <div
             style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: 12,
               fontFamily: "IBM Plex Mono",
               color: muted,
-              fontSize: compact ? 24 : 31,
+              fontSize: compact ? 24 : 30,
               wordBreak: "break-all",
             }}
           >
-            {data.symbol} · Solana · {shortAddress(data.mint)}
+            <span style={{ color: ink }}>{data.symbol}</span>
+            <span>Solana</span>
+            <span>{shortAddress(data.mint)}</span>
           </div>
           <div
             style={{ fontSize: compact ? 27 : 35, overflowWrap: "break-word" }}
@@ -376,7 +402,17 @@ function ReceiptCard({ data }: { data: Receipt }) {
               border: `2px solid ${border}`,
             }}
           />
-          Decision · {decision}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "baseline",
+              gap: 14,
+              flexWrap: "wrap",
+            }}
+          >
+            <span style={{ color: muted }}>Decision</span>
+            <span>{decision}</span>
+          </div>
         </div>
         {confession && (
           <div
@@ -414,18 +450,44 @@ function ReceiptCard({ data }: { data: Receipt }) {
           <DecisionBox data={data} compact={compact} />
         )}
         {disclosed.amount && (
-          <div style={{ fontSize: compact ? 27 : 34 }}>
-            Intended amount · {money(disclosed.amount)}
+          <div
+            style={{
+              display: "flex",
+              gap: 12,
+              flexWrap: "wrap",
+              fontSize: compact ? 26 : 34,
+            }}
+          >
+            <span style={{ color: muted }}>Intended amount</span>
+            <span>{money(disclosed.amount)}</span>
           </div>
         )}
         {disclosed.address && (
-          <div style={{ fontSize: 24, wordBreak: "break-all" }}>
-            Wallet · {disclosed.address}
+          <div
+            style={{
+              display: "flex",
+              gap: 12,
+              flexWrap: "wrap",
+              fontSize: 23,
+              wordBreak: "break-all",
+            }}
+          >
+            <span style={{ color: muted }}>Wallet</span>
+            <span>{disclosed.address}</span>
           </div>
         )}
         {disclosed.signature && (
-          <div style={{ fontSize: 24, wordBreak: "break-all" }}>
-            Transaction · {disclosed.signature}
+          <div
+            style={{
+              display: "flex",
+              gap: 12,
+              flexWrap: "wrap",
+              fontSize: 23,
+              wordBreak: "break-all",
+            }}
+          >
+            <span style={{ color: muted }}>Transaction</span>
+            <span>{disclosed.signature}</span>
           </div>
         )}
         {note && (
@@ -458,15 +520,26 @@ function ReceiptCard({ data }: { data: Receipt }) {
         <div
           style={{
             display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            width: "100%",
             marginTop: "auto",
             paddingTop: 8,
             color: muted,
-            fontSize: compact ? 26 : 32,
+            fontSize: compact ? 25 : 30,
           }}
         >
-          {market
-            ? "Powered by CoinGecko API · coingecko.com/en/api"
-            : "ColdFeet · Decision receipt"}
+          {market ? (
+            <>
+              <span>Powered by CoinGecko API</span>
+              <span>coingecko.com/en/api</span>
+            </>
+          ) : (
+            <>
+              <span>ColdFeet</span>
+              <span>Decision receipt</span>
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -553,12 +626,16 @@ function MarketBox({
       )}
       <div
         style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: 14,
           color: muted,
-          fontSize: compact ? 24 : 33,
+          fontSize: compact ? 23 : 32,
           overflowWrap: "break-word",
         }}
       >
-        {timingLabels[market.timing]} · {freshness}
+        <span>{timingLabels[market.timing]}</span>
+        <span>{freshness}</span>
       </div>
       <div
         style={{
@@ -613,8 +690,19 @@ function DecisionBox({ data, compact }: { data: Receipt; compact: boolean }) {
         {utc(data.startsAt)} to {utc(data.endedEarlyAt ?? data.deadline)} UTC
       </div>
       {data.reflection !== "skip" && (
-        <div style={{ color: muted, fontSize: compact ? 25 : 33 }}>
-          Before opening · {reflectionLabels[data.side][data.reflection]}
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: 12,
+            color: muted,
+            fontSize: compact ? 25 : 33,
+          }}
+        >
+          <span>Before opening</span>
+          <span style={{ color: ink }}>
+            {reflectionLabels[data.side][data.reflection]}
+          </span>
         </div>
       )}
     </div>

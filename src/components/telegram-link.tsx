@@ -65,7 +65,7 @@ export function ConnectTelegram() {
 
   return (
     <section
-      className="mt-8 grid justify-items-start gap-2"
+      className="mt-8 grid justify-items-start gap-2.5 rounded-xl border border-[var(--border)] bg-surface p-5"
       aria-labelledby="telegram-connect"
     >
       <h2 id="telegram-connect" className="font-semibold">
@@ -73,7 +73,7 @@ export function ConnectTelegram() {
       </h2>
       {challenge ? (
         <>
-          <p>
+          <p className="text-sm">
             Confirm in Telegram, then return here. The link expires in ten
             minutes.
           </p>

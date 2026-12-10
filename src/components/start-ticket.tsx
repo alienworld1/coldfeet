@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isAddress } from "@solana/kit";
-import { ArrowRight, ChevronDown, Search } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Copy, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { money, percent, shortAddress } from "@/lib/format";
 import {
@@ -34,10 +34,12 @@ type SearchState = { query: string; assets?: SearchChoice[]; error?: string };
 
 export function StartTicket({
   shared = false,
+  lookupId,
   initialToken = "",
   initialDuration = 900,
 }: {
   shared?: boolean;
+  lookupId?: string;
   initialToken?: string;
   initialDuration?: Duration;
 }) {
@@ -48,12 +50,20 @@ export function StartTicket({
   const [selected, setSelected] = useState<SearchChoice | null>(null);
   const [choosing, setChoosing] = useState(true);
   const [copiedMint, setCopiedMint] = useState<string | null>(null);
+  const copyTimer = useRef<number | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const term = query.trim();
   const searching = choosing && term.length >= 2 && search.query !== term;
   const assets = search.query === term ? search.assets : undefined;
   const error = search.query === term ? search.error : undefined;
+
+  useEffect(
+    () => () => {
+      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!choosing || term.length < 2) return;
@@ -107,6 +117,8 @@ export function StartTicket({
     try {
       await navigator.clipboard.writeText(mint);
       setCopiedMint(mint);
+      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+      copyTimer.current = window.setTimeout(() => setCopiedMint(null), 2000);
     } catch {
       setCopiedMint(null);
     }
@@ -114,7 +126,11 @@ export function StartTicket({
 
   return (
     <>
-      <section className="lookup" aria-label="Find a Solana token">
+      <section
+        id={lookupId}
+        className="lookup"
+        aria-label="Find a Solana token"
+      >
         <search>
           <form
             onSubmit={(event) => {
@@ -177,14 +193,14 @@ export function StartTicket({
               </div>
             )}
             <div className="search-message" role="status">
-              {searching && "Checking Solana pools…"}
+              {searching && "Looking up pools…"}
               {!searching &&
                 assets?.length === 0 &&
-                "No matching token with a usable pool. Try its exact mint."}
+                "No token found with an active pool. Try pasting the mint address."}
               {!searching &&
                 assets &&
                 assets.length > 1 &&
-                "Check the mint before choosing."}
+                "Multiple matches found. Check the mint before choosing."}
             </div>
             {error && (
               <div className="notice" role="alert">
@@ -211,13 +227,22 @@ export function StartTicket({
                           {asset.symbol.slice(0, 2)}
                         </span>
                         <span className="min-w-0">
-                          <strong>
-                            {asset.name} <span>{asset.symbol}</span>
+                          <strong className="flex flex-wrap items-baseline gap-x-2">
+                            <span>{asset.name}</span>{" "}
+                            <span className="font-mono text-xs text-muted">
+                              {asset.symbol}
+                            </span>
                           </strong>
-                          <span className="mint">
-                            {shortAddress(asset.mint)} ·{" "}
-                            {asset.venue ?? "Solana pool"} ·{" "}
-                            {money(asset.preview.reserve)} reserve
+                          <span className="meta-strip mt-1">
+                            <span className="font-mono">
+                              {shortAddress(asset.mint)}
+                            </span>
+                            {asset.venue && (
+                              <span className="meta-chip">{asset.venue}</span>
+                            )}
+                            <span>
+                              {money(asset.preview.reserve)} liquidity
+                            </span>
                           </span>
                         </span>
                         <span className="flex shrink-0 items-center gap-2">
@@ -231,11 +256,22 @@ export function StartTicket({
                               </span>
                             )}
                           </span>
-                          <ArrowRight size={16} aria-hidden="true" />
+                          <ArrowRight
+                            size={16}
+                            className="arrow-nudge text-muted"
+                            aria-hidden="true"
+                          />
                         </span>
                       </button>
-                      <details className="token-address">
-                        <summary>Full mint and pool</summary>
+                      <details className="token-address disclosure">
+                        <summary>
+                          <span>Full mint and pool</span>
+                          <ChevronDown
+                            size={15}
+                            className="disclosure-chevron"
+                            aria-hidden="true"
+                          />
+                        </summary>
                         <p>
                           Mint <code>{asset.mint}</code>{" "}
                           <button
@@ -243,7 +279,15 @@ export function StartTicket({
                             className="text-action ml-2"
                             onClick={() => void copyMint(asset.mint)}
                           >
-                            {copiedMint === asset.mint ? "Copied" : "Copy mint"}
+                            {copiedMint === asset.mint ? (
+                              <>
+                                <Check size={14} aria-hidden="true" /> Copied
+                              </>
+                            ) : (
+                              <>
+                                <Copy size={14} aria-hidden="true" /> Copy mint
+                              </>
+                            )}
                           </button>
                         </p>
                         <p>
@@ -293,6 +337,8 @@ export function Compose({
   const router = useRouter();
   const [side, setSide] = useState<Side>("buy");
   const [chosen, setChosen] = useState<Partial<Record<Side, string>>>({});
+  const [reasonError, setReasonError] = useState(false);
+  const firstReasonInput = useRef<HTMLInputElement>(null);
   const [note, setNote] = useState("");
   const [amount, setAmount] = useState("");
   const [monitoredAddress, setMonitoredAddress] = useState("");
@@ -317,7 +363,12 @@ export function Compose({
 
   async function freeze(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (inFlight.current || !reason) return;
+    if (inFlight.current) return;
+    if (!reason) {
+      setReasonError(true);
+      firstReasonInput.current?.focus();
+      return;
+    }
     if (amount.trim() && !validIntendedAmount(amount.trim())) {
       if (context.current) context.current.open = true;
       amountInput.current?.focus();
@@ -389,21 +440,25 @@ export function Compose({
         onSubmit={freeze}
         className="compose-form"
         aria-labelledby="compose-title"
+        noValidate
       >
         <h2 id="compose-title" tabIndex={-1} ref={heading}>
           What were you about to do?
         </h2>
         <fieldset disabled={busy}>
           <legend className="label">Intention</legend>
-          <div className="flex gap-2">
+          <div className="segmented">
             {sides.map((option) => (
-              <label className="choice flex-1" key={option}>
+              <label className="choice" key={option}>
                 <input
                   type="radio"
                   name="side"
                   checked={option === side}
                   value={option}
-                  onChange={() => setSide(option)}
+                  onChange={() => {
+                    setSide(option);
+                    setReasonError(false);
+                  }}
                 />
                 {option === "buy" ? "Almost bought" : "Almost sold"}
               </label>
@@ -415,25 +470,34 @@ export function Compose({
             {side === "buy" ? "What's the rush?" : "Had enough?"}
           </legend>
           <div className="reason-choices">
-            {reasons[side].map((option) => (
+            {reasons[side].map((option, index) => (
               <label className="choice" key={option}>
                 <input
+                  ref={index === 0 ? firstReasonInput : undefined}
                   type="radio"
                   name="reason"
                   value={option}
                   checked={option === reason}
-                  onChange={() => setChosen({ ...chosen, [side]: option })}
-                  required
+                  aria-describedby={reasonError ? "reason-error" : undefined}
+                  onChange={() => {
+                    setChosen({ ...chosen, [side]: option });
+                    setReasonError(false);
+                  }}
                 />
                 {option}
               </label>
             ))}
           </div>
+          {reasonError && (
+            <p id="reason-error" className="notice" role="alert">
+              Pick a reason first.
+            </p>
+          )}
         </fieldset>
         {!joining && (
           <fieldset disabled={busy}>
             <legend className="label">Cooldown</legend>
-            <div className="grid grid-cols-2 gap-2 min-[400px]:grid-cols-4">
+            <div className="duration-grid">
               {durations.map((option) => (
                 <label className="choice" key={option}>
                   <input
@@ -467,89 +531,100 @@ export function Compose({
             </p>
           </fieldset>
         )}
-        <details ref={context} className="context">
+        <details ref={context} className="context disclosure">
           <summary>
-            <ChevronDown size={15} aria-hidden="true" /> Private context
+            <span>Private context</span>
+            <ChevronDown
+              size={16}
+              className="disclosure-chevron"
+              aria-hidden="true"
+            />
           </summary>
-          <label className="label" htmlFor="note">
-            Note (optional)
-          </label>
-          <textarea
-            id="note"
-            name="note"
-            rows={3}
-            maxLength={500}
-            value={note}
-            disabled={busy}
-            onChange={(event) => setNote(event.target.value)}
-          />
-          <label className="label" htmlFor="amount">
-            Approximate amount in USD (optional)
-          </label>
-          <input
-            id="amount"
-            name="amount"
-            className="w-full rounded-lg border border-[var(--control-border)] bg-surface p-3"
-            type="text"
-            inputMode="decimal"
-            maxLength={12}
-            ref={amountInput}
-            aria-invalid={amountError}
-            aria-describedby={
-              amountError ? "amount-help amount-error" : "amount-help"
-            }
-            value={amount}
-            disabled={busy}
-            onChange={(event) => {
-              setAmount(event.target.value);
-              setAmountError(false);
-            }}
-          />
-          <p className="micro mt-1" id="amount-help">
-            For your own context. Use up to two decimal places.
-          </p>
-          {amountError && (
-            <p id="amount-error" className="notice" role="alert">
-              Enter an amount from $0.01 to $999,999,999.99.
+          <div className="pb-4">
+            <label className="label" htmlFor="note">
+              Note (optional)
+            </label>
+            <textarea
+              id="note"
+              name="note"
+              rows={3}
+              maxLength={500}
+              placeholder="Why are you thinking about this?"
+              value={note}
+              disabled={busy}
+              onChange={(event) => setNote(event.target.value)}
+            />
+            <label className="label" htmlFor="amount">
+              Approximate amount in USD (optional)
+            </label>
+            <input
+              id="amount"
+              name="amount"
+              className="w-full rounded-lg border border-[var(--control-border)] bg-surface p-3"
+              type="text"
+              inputMode="decimal"
+              maxLength={12}
+              placeholder="e.g. 250"
+              ref={amountInput}
+              aria-invalid={amountError}
+              aria-describedby={
+                amountError ? "amount-help amount-error" : "amount-help"
+              }
+              value={amount}
+              disabled={busy}
+              onChange={(event) => {
+                setAmount(event.target.value);
+                setAmountError(false);
+              }}
+            />
+            <p className="micro mt-1" id="amount-help">
+              For your own context. Use up to two decimal places.
             </p>
-          )}
-          <label className="label" htmlFor="monitored-address">
-            Public Solana address (optional)
-          </label>
-          <p className="micro mb-1" id="wallet-help">
-            We’ll check this public address for early swaps. We can’t tell what
-            you do elsewhere.
-          </p>
-          <input
-            id="monitored-address"
-            name="monitoredAddress"
-            className="w-full rounded-lg border border-[var(--control-border)] bg-surface p-3 font-mono"
-            type="text"
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            maxLength={48}
-            ref={walletInput}
-            aria-invalid={walletError}
-            aria-describedby={
-              walletError ? "wallet-help wallet-error" : "wallet-help"
-            }
-            value={monitoredAddress}
-            disabled={busy}
-            onChange={(event) => {
-              setMonitoredAddress(event.target.value);
-              setWalletError(false);
-            }}
-          />
-          {walletError && (
-            <p id="wallet-error" className="notice" role="alert">
-              Enter a valid public Solana address.
+            {amountError && (
+              <p id="amount-error" className="notice" role="alert">
+                Enter an amount from $0.01 to $999,999,999.99.
+              </p>
+            )}
+            <label className="label" htmlFor="monitored-address">
+              Public Solana address (optional)
+            </label>
+            <p className="micro mb-1" id="wallet-help">
+              We’ll check this public address for early swaps. We can’t tell
+              what you do elsewhere.
             </p>
-          )}
+            <input
+              id="monitored-address"
+              name="monitoredAddress"
+              className="w-full rounded-lg border border-[var(--control-border)] bg-surface p-3 font-mono"
+              type="text"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              maxLength={48}
+              placeholder="Paste a public Solana address"
+              ref={walletInput}
+              aria-invalid={walletError}
+              aria-describedby={
+                walletError ? "wallet-help wallet-error" : "wallet-help"
+              }
+              value={monitoredAddress}
+              disabled={busy}
+              onChange={(event) => {
+                setMonitoredAddress(event.target.value);
+                setWalletError(false);
+              }}
+            />
+            {walletError && (
+              <p id="wallet-error" className="notice" role="alert">
+                Enter a valid public Solana address.
+              </p>
+            )}
+          </div>
         </details>
         <div className="freeze-controls">
           <HoldButton
             disabled={busy}
+            busy={busy}
             submit={() => form.current?.requestSubmit()}
           />
           <p id="hold-instructions" className="micro">
@@ -596,14 +671,20 @@ export function Compose({
         </p>
         <p className="reading">{money(asset.preview.price)}</p>
         {(asset.change1h ?? asset.change24h) !== undefined && (
-          <p className="time-detail flex flex-wrap gap-3">
+          <div className="meta-strip mt-2">
             {asset.change1h !== undefined && (
-              <span>1h {percent(asset.change1h)}</span>
+              <span className="meta-chip meta-chip-mono">
+                <span className="font-sans font-normal text-muted">1h</span>{" "}
+                {percent(asset.change1h)}
+              </span>
             )}
             {asset.change24h !== undefined && (
-              <span>24h {percent(asset.change24h)}</span>
+              <span className="meta-chip meta-chip-mono">
+                <span className="font-sans font-normal text-muted">24h</span>{" "}
+                {percent(asset.change24h)}
+              </span>
             )}
-          </p>
+          </div>
         )}
         <MarketDetails asset={asset} observation={asset.preview} />
         <Attribution />

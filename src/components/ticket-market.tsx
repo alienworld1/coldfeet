@@ -1,5 +1,6 @@
 "use client";
 
+import { AlertTriangle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { money, percent } from "@/lib/format";
 import { timingLabels } from "@/lib/sharing";
@@ -12,7 +13,7 @@ import {
 import { ClientError, responseJson } from "./http-client";
 import { Mascot } from "./mascot";
 import { Rollercoaster } from "./rollercoaster";
-import { LocalTime, MarketDetails, activityLabel } from "./ticket-paper";
+import { LocalTime, MarketDetails } from "./ticket-paper";
 
 export function TicketResult({
   ticket,
@@ -48,7 +49,7 @@ export function TicketResult({
     (result.timing === "missing" || result.timing === "failed") &&
     result.change === null;
   const headline = !result
-    ? "Expiry sample pending"
+    ? "Checking expiry price…"
     : result.change === null
       ? "Price change unavailable"
       : percent(result.change);
@@ -65,26 +66,36 @@ export function TicketResult({
           </p>
           {wit && <p className="result-wit">{wit}</p>}
           {result && (
-            <p
-              className={
-                result.timing === "on_time" && expiry?.freshness !== "stale"
-                  ? "time-detail mt-1"
-                  : "result-quality"
-              }
-            >
+            <div className="meta-strip mt-2">
               {direction !== "unavailable" && (
-                <span className="capitalize">{direction} · </span>
+                <span className="meta-chip capitalize">{direction}</span>
               )}
-              {timingLabel}
-              {expiry?.freshness === "stale" && " · Stale provider data"}
-            </p>
+              <span
+                className={
+                  result.timing === "on_time"
+                    ? "meta-chip"
+                    : "meta-chip meta-chip-warn"
+                }
+              >
+                {result.timing !== "on_time" && (
+                  <AlertTriangle size={12} aria-hidden="true" />
+                )}
+                {timingLabel}
+              </span>
+              {expiry?.freshness === "stale" && (
+                <span className="meta-chip meta-chip-warn">
+                  <AlertTriangle size={12} aria-hidden="true" />
+                  Stale data
+                </span>
+              )}
+            </div>
           )}
         </div>
       </div>
       {refresh && (!result || ticket.chart.status === "pending") && (
         <button
           type="button"
-          className="text-action"
+          className="text-action mt-1"
           onClick={refresh}
           disabled={refreshing}
         >
@@ -117,23 +128,30 @@ export function TicketResult({
       </div>
       {result?.reserveChange != null && (
         <p className="time-detail">
-          Change in tracked USD reserve{" "}
-          <strong>{money(result.reserveChange)}</strong>
+          Pool liquidity change{" "}
+          <strong className="font-mono text-foreground">
+            {money(result.reserveChange)}
+          </strong>
         </p>
       )}
       {expiry?.activity === "inactive" && (
-        <p className="time-detail">
+        <p className="time-detail mt-1">
           No activity was reported for the tracked pool in the hour before the
           expiry sample.
         </p>
       )}
       {result?.timing === "missing" && !expiry?.price && (
-        <p className="time-detail">
+        <p className="time-detail mt-1">
           Any chart still shows the pool you selected.
         </p>
       )}
       <Rollercoaster ticket={ticket} />
-      <MarketDetails asset={ticket} observation={ticket.start} />
+      <MarketDetails
+        asset={ticket}
+        observation={ticket.start}
+        expiry={expiry ?? null}
+        label="Pool & sample details"
+      />
     </div>
   );
 }
@@ -149,44 +167,30 @@ function Observation({
 }) {
   return (
     <section className="observation">
-      <h4 className="label">{heading}</h4>
+      <h4 className="label mb-1">{heading}</h4>
       <p className="reading">
         {pending ? "Pending" : money(observation?.price ?? null)}
       </p>
-      <dl className="measurements">
-        <div>
-          <dt>Fetched</dt>
-          <dd>
-            {observation?.fetchedAt ? (
-              <LocalTime value={observation.fetchedAt} />
-            ) : (
-              "Unavailable"
-            )}
-          </dd>
-        </div>
-        <div>
-          <dt>Provider freshness</dt>
-          <dd className="capitalize">
-            {observation?.freshness ?? "Unavailable"}
-          </dd>
-        </div>
-        {observation?.providerAt && (
-          <div>
-            <dt>Provider timestamp</dt>
-            <dd>
-              <LocalTime value={observation.providerAt} />
-            </dd>
-          </div>
+      <p className="time-detail mt-1.5">
+        {observation?.fetchedAt ? (
+          <LocalTime value={observation.fetchedAt} />
+        ) : pending ? (
+          "Scheduled"
+        ) : (
+          "Time unavailable"
         )}
-        <div>
-          <dt>USD reserve</dt>
-          <dd>{money(observation?.reserve ?? null)}</dd>
+      </p>
+      {(observation?.freshness === "stale" ||
+        observation?.activity === "inactive") && (
+        <div className="meta-strip mt-2">
+          {observation.freshness === "stale" && (
+            <span className="meta-chip meta-chip-warn">Stale data</span>
+          )}
+          {observation.activity === "inactive" && (
+            <span className="meta-chip">No recent trades</span>
+          )}
         </div>
-        <div>
-          <dt>Past hour</dt>
-          <dd>{activityLabel(observation?.activity ?? "unknown")}</dd>
-        </div>
-      </dl>
+      )}
     </section>
   );
 }

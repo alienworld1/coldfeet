@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 import { LocalTime } from "./local-time";
 export { LocalTime } from "./local-time";
@@ -17,24 +18,76 @@ export function Attribution() {
   );
 }
 
-export function MarketDetails({
-  asset,
+function SampleProvenance({
+  prefix,
   observation,
 }: {
-  asset: Asset;
+  prefix: string;
   observation: MarketAttempt;
 }) {
   return (
-    <details className="market-details">
-      <summary>Tracked pool</summary>
-      <dl className="measurements">
+    <>
+      {observation.fetchedAt && (
+        <div>
+          <dt>{prefix ? `${prefix} fetched` : "Fetched"}</dt>
+          <dd>
+            <LocalTime value={observation.fetchedAt} />
+          </dd>
+        </div>
+      )}
+      <div>
+        <dt>{prefix ? `${prefix} freshness` : "Provider freshness"}</dt>
+        <dd className="capitalize">{observation.freshness}</dd>
+      </div>
+      {observation.providerAt && (
+        <div>
+          <dt>{prefix ? `${prefix} provider time` : "Provider timestamp"}</dt>
+          <dd>
+            <LocalTime value={observation.providerAt} />
+          </dd>
+        </div>
+      )}
+      <div>
+        <dt>{prefix ? `${prefix} liquidity` : "USD reserve"}</dt>
+        <dd>{money(observation.reserve)}</dd>
+      </div>
+      <div>
+        <dt>{prefix ? `${prefix} past hour` : "Past hour"}</dt>
+        <dd>{activityLabel(observation.activity)}</dd>
+      </div>
+    </>
+  );
+}
+
+export function MarketDetails({
+  asset,
+  observation,
+  expiry,
+  label = "Pool details",
+}: {
+  asset: Asset;
+  observation: MarketAttempt;
+  expiry?: MarketAttempt | null;
+  label?: string;
+}) {
+  return (
+    <details className="market-details disclosure">
+      <summary>
+        <span>{label}</span>
+        <ChevronDown
+          size={15}
+          className="disclosure-chevron"
+          aria-hidden="true"
+        />
+      </summary>
+      <dl className="measurements pb-2">
         <div>
           <dt>Mint</dt>
-          <dd className="break-all">{asset.mint}</dd>
+          <dd className="break-all font-mono text-xs">{asset.mint}</dd>
         </div>
         <div>
           <dt>Pool</dt>
-          <dd className="break-all">{asset.pool}</dd>
+          <dd className="break-all font-mono text-xs">{asset.pool}</dd>
         </div>
         {asset.venue && (
           <div>
@@ -54,34 +107,11 @@ export function MarketDetails({
             </dd>
           </div>
         )}
-        <div>
-          <dt>USD reserve</dt>
-          <dd>{money(observation.reserve)}</dd>
-        </div>
-        <div>
-          <dt>Past hour</dt>
-          <dd>{activityLabel(observation.activity)}</dd>
-        </div>
-        {observation.fetchedAt && (
-          <div>
-            <dt>Fetched</dt>
-            <dd>
-              <LocalTime value={observation.fetchedAt} />
-            </dd>
-          </div>
-        )}
-        <div>
-          <dt>Provider freshness</dt>
-          <dd className="capitalize">{observation.freshness}</dd>
-        </div>
-        {observation.providerAt && (
-          <div>
-            <dt>Provider timestamp</dt>
-            <dd>
-              <LocalTime value={observation.providerAt} />
-            </dd>
-          </div>
-        )}
+        <SampleProvenance
+          prefix={expiry ? "Start" : ""}
+          observation={observation}
+        />
+        {expiry && <SampleProvenance prefix="Expiry" observation={expiry} />}
       </dl>
     </details>
   );
@@ -160,11 +190,22 @@ export function TicketPaper({
               {side === "buy" ? "Almost bought" : "Almost sold"}
             </span>
           )}
-          <h2>
-            {asset.name} <span>{asset.symbol}</span>
+          <h2 className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <span>{asset.name}</span>
+            <span className="meta-chip meta-chip-mono text-sm">
+              {asset.symbol}
+            </span>
           </h2>
-          <p className="mint">{shortAddress(asset.mint)}</p>
-          {reason && <p className="ticket-reason">{reason}</p>}
+          <p className="mint mt-1">{shortAddress(asset.mint)}</p>
+          {reason ? (
+            <p className="ticket-reason">{reason}</p>
+          ) : (
+            state === "draft" && (
+              <p className="mt-3 text-sm italic text-muted">
+                Pick a reason to put this on ice
+              </p>
+            )
+          )}
           {amount && (
             <p className="time-detail mt-1">Intended amount {money(amount)}</p>
           )}

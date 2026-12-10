@@ -109,6 +109,10 @@ export function PriceChart({
                 backgroundColor: "var(--surface)",
                 borderColor: "var(--border)",
                 color: "var(--foreground)",
+                borderRadius: "8px",
+                fontSize: "12px",
+                boxShadow:
+                  "0 6px 16px color-mix(in srgb, var(--foreground) 12%, transparent)",
               }}
               itemStyle={{ color: "var(--foreground)" }}
             />
@@ -144,9 +148,8 @@ export function PriceChart({
           </LineChart>
         </ResponsiveContainer>
       </div>
-      <figcaption className="time-detail">
-        Line and small dots show candle closes. Open circles mark sampled prices
-        at their actual times.
+      <figcaption className="time-detail mt-1">
+        Line shows candle closes. Open circles mark sampled prices.
       </figcaption>
     </figure>
   );

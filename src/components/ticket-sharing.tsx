@@ -1,5 +1,6 @@
 "use client";
 
+import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { type FormEvent, useState } from "react";
 import { canExportReceipt, earlyTradeFacts } from "@/lib/sharing";
@@ -118,9 +119,21 @@ export function TicketSharing({
         Start an Icebox for {ticket.symbol}
       </Link>
       {(enabled || publication) && (
-        <details className="market-details">
-          <summary>Open Record{publication ? " · Published" : ""}</summary>
-          <div className="mt-2 space-y-2">
+        <details className="market-details disclosure">
+          <summary>
+            <span className="flex items-center gap-2">
+              <span>Open Record</span>
+              {publication && (
+                <span className="meta-chip meta-chip-ice">Published</span>
+              )}
+            </span>
+            <ChevronDown
+              size={15}
+              className="disclosure-chevron"
+              aria-hidden="true"
+            />
+          </summary>
+          <div className="mt-2 space-y-2 pb-2">
             {enabled && (
               <form
                 key={publication?.slug ?? "private"}

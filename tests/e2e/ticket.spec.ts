@@ -165,10 +165,10 @@ test("guest freezes once, closes the browser, then returns and thaws", async ({
     page.setDefaultTimeout(15_000);
     await page.goto(origin);
     await expect(
-      page.getByRole("link", { name: /SOL · Almost bought Ready to thaw/ }),
+      page.getByRole("link", { name: /SOL.*Almost bought.*Ready to thaw/ }),
     ).toBeVisible();
     await page
-      .getByRole("link", { name: /SOL · Almost bought Ready to thaw/ })
+      .getByRole("link", { name: /SOL.*Almost bought.*Ready to thaw/ })
       .click();
     await expect(
       page.getByRole("button", { name: "Thaw", exact: true }),

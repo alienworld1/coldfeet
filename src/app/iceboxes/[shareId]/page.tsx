@@ -1,3 +1,4 @@
+import { ArrowLeft, Users } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
@@ -34,7 +35,7 @@ export default async function IceboxPage({
   return (
     <main className="shell ticket-page icebox-page" id="main">
       <Link className="back-link" href="/iceboxes" prefetch={false}>
-        Iceboxes
+        <ArrowLeft size={17} aria-hidden="true" /> Iceboxes
       </Link>
       <h1 className="sr-only">Icebox for {icebox.name}</h1>
       <TicketPaper
@@ -42,10 +43,15 @@ export default async function IceboxPage({
         icebox
         state={active ? "active" : icebox.result ? "opened" : "ready"}
       >
-        <p className="label">
-          {durationLabels[icebox.duration]} cooldown · {icebox.participantCount}{" "}
-          joined
-        </p>
+        <div className="meta-strip mb-3">
+          <span className="meta-chip meta-chip-mono">
+            {durationLabels[icebox.duration]} cooldown
+          </span>
+          <span className="meta-chip">
+            <Users size={13} aria-hidden="true" />
+            {icebox.participantCount} joined
+          </span>
+        </div>
         {active && (
           <IceboxCountdown
             key={icebox.serverNow}
@@ -53,20 +59,20 @@ export default async function IceboxPage({
             serverNow={icebox.serverNow}
           />
         )}
-        <dl className="measurements">
-          <div>
-            <dt>Started</dt>
-            <dd>
+        <div className="observation-grid">
+          <div className="observation">
+            <p className="label mb-1">Started</p>
+            <p className="text-sm">
               <LocalTime value={icebox.startsAt} />
-            </dd>
+            </p>
           </div>
-          <div>
-            <dt>Deadline</dt>
-            <dd>
+          <div className="observation">
+            <p className="label mb-1">Deadline</p>
+            <p className="text-sm">
               <LocalTime value={icebox.deadline} />
-            </dd>
+            </p>
           </div>
-        </dl>
+        </div>
         <div className="my-4 flex flex-wrap items-center gap-x-4 gap-y-2">
           {member ? (
             <Link
@@ -106,10 +112,11 @@ export default async function IceboxPage({
             aria-label="Shared reasons"
           >
             <h3 className="font-semibold">Shared reasons</h3>
-            <ul className="mt-2 grid gap-1 text-sm">
+            <ul className="mt-2 grid gap-2 text-sm">
               {icebox.reasonSummary.map(({ reason, count }) => (
-                <li key={reason}>
-                  {count} · {reason}
+                <li key={reason} className="flex items-center gap-2">
+                  <span className="meta-chip meta-chip-mono">{count}</span>
+                  <span>{reason}</span>
                 </li>
               ))}
             </ul>

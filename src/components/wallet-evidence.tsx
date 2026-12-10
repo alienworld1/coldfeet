@@ -1,4 +1,4 @@
-import { ExternalLink } from "lucide-react";
+import { ChevronDown, ExternalLink } from "lucide-react";
 import { shortAddress } from "@/lib/format";
 import type { TicketView } from "@/lib/tickets";
 import {
@@ -24,12 +24,14 @@ function Matches({ check }: { check: EvidenceCheck }) {
             <ExternalLink size={14} aria-hidden="true" />
             <span className="sr-only"> (opens in a new tab)</span>
           </a>
-          <p className="time-detail">
-            <LocalTime value={match.blockAt} /> ·{" "}
-            {match.basis === "finalized_native_swap"
-              ? "Finalized swap with native SOL"
-              : "Finalized swap"}
-          </p>
+          <div className="meta-strip mt-1">
+            <LocalTime value={match.blockAt} />
+            <span className="meta-chip">
+              {match.basis === "finalized_native_swap"
+                ? "Finalized swap (native SOL)"
+                : "Finalized swap"}
+            </span>
+          </div>
         </li>
       ))}
     </ul>
@@ -57,29 +59,40 @@ export function WalletEvidencePanel({
     (adherence === "held" ||
       reportedAction === (side === "buy" ? "sold" : "bought"));
 
+  const statusChipClass =
+    evidence.status === "found"
+      ? "meta-chip meta-chip-heat font-semibold"
+      : evidence.status === "inconclusive"
+        ? "meta-chip meta-chip-warn font-semibold"
+        : "meta-chip font-semibold";
+
   return (
     <section
-      className="mt-5 space-y-2 border-t border-[var(--border)] pt-4"
+      className="mt-5 space-y-2.5 border-t border-[var(--border)] pt-4"
       aria-labelledby="wallet-evidence-heading"
     >
-      <h3 id="wallet-evidence-heading" className="font-semibold">
-        Did You Cave?
-      </h3>
-      <p className="text-sm font-semibold" role="status">
-        {evidenceLabel(evidence.status, side)}
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id="wallet-evidence-heading" className="font-semibold">
+          Did You Cave?
+        </h3>
+        <span className={statusChipClass} role="status">
+          {evidenceLabel(evidence.status, side)}
+        </span>
+      </div>
       {!match && adherence === "caved" && (
         <p className="text-sm text-muted">At least you’re honest.</p>
       )}
       {evidence.status !== "unchecked" && (
         <>
-          <p className="time-detail">
-            <span className="block break-all font-mono">
+          <div className="rounded-lg bg-[var(--surface-muted)] px-3 py-2.5 text-xs text-muted">
+            <span className="block break-all font-mono text-foreground">
               {evidence.address}
             </span>
-            <LocalTime value={evidence.startsAt} /> to{" "}
-            <LocalTime value={evidence.endsAt} />
-          </p>
+            <span className="mt-1 block">
+              <LocalTime value={evidence.startsAt} /> to{" "}
+              <LocalTime value={evidence.endsAt} />
+            </span>
+          </div>
           {match && (
             <>
               <p className="text-sm font-medium">
@@ -102,47 +115,73 @@ export function WalletEvidencePanel({
             </p>
           )}
           {evidence.status === "none_found" && (
-            <p className="text-sm">
+            <p className="text-sm text-muted">
               Within CoinGecko’s indexed trades for this address and time
               window.
             </p>
           )}
           {latest && (
             <>
-              <p className="time-detail">
-                Last checked <LocalTime value={latest.checkedAt} />
-                {(latest.issues.length > 0 || !latest.reachedEnd) &&
-                  " · Incomplete coverage"}
-              </p>
+              <div className="meta-strip">
+                <span>
+                  Last checked <LocalTime value={latest.checkedAt} />
+                </span>
+                {(latest.issues.length > 0 || !latest.reachedEnd) && (
+                  <span className="meta-chip meta-chip-warn">
+                    Incomplete coverage
+                  </span>
+                )}
+              </div>
               {latest.correction === "index_changed" && (
                 <p className="text-sm">
                   A previous match was missing from the latest index results. It
                   remains in check history.
                 </p>
               )}
-              <details className="context">
-                <summary>Check history</summary>
-                <ol className="space-y-3">
+              <details className="context disclosure">
+                <summary>
+                  <span>Check history</span>
+                  <ChevronDown
+                    size={15}
+                    className="disclosure-chevron"
+                    aria-hidden="true"
+                  />
+                </summary>
+                <ol className="space-y-3 pb-3">
                   {evidence.history.toReversed().map((check) => (
                     <li
                       key={check.sequence}
-                      className="border-t border-[var(--border)] pt-2"
+                      className="space-y-1.5 border-t border-[var(--border)] pt-2.5"
                     >
-                      <strong className="text-sm">
-                        {evidenceLabel(check.outcome, side)}
-                      </strong>
-                      <p className="time-detail">
-                        <LocalTime value={check.checkedAt} />
-                      </p>
-                      <p className="time-detail">
-                        {check.pages} indexed{" "}
-                        {check.pages === 1 ? "page" : "pages"} ·{" "}
-                        {check.reachedEnd
-                          ? "End of index reached"
-                          : "Index incomplete"}{" "}
-                        · {check.transactionsChecked} of {check.candidates}{" "}
-                        candidate transactions checked
-                      </p>
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <strong className="text-sm">
+                          {evidenceLabel(check.outcome, side)}
+                        </strong>
+                        <span className="time-detail">
+                          <LocalTime value={check.checkedAt} />
+                        </span>
+                      </div>
+                      <div className="meta-strip">
+                        <span className="meta-chip">
+                          {check.pages} indexed{" "}
+                          {check.pages === 1 ? "page" : "pages"}
+                        </span>
+                        <span
+                          className={
+                            check.reachedEnd
+                              ? "meta-chip"
+                              : "meta-chip meta-chip-warn"
+                          }
+                        >
+                          {check.reachedEnd
+                            ? "End of index reached"
+                            : "Index incomplete"}
+                        </span>
+                        <span className="meta-chip">
+                          {check.transactionsChecked} of {check.candidates}{" "}
+                          candidate transactions checked
+                        </span>
+                      </div>
                       {check.firstQueriedAt && (
                         <p className="time-detail">
                           Index queried{" "}
@@ -150,11 +189,16 @@ export function WalletEvidencePanel({
                         </p>
                       )}
                       {check.issues.length > 0 && (
-                        <p className="time-detail">
-                          {check.issues
-                            .map((issue) => evidenceIssueLabels[issue])
-                            .join(" · ")}
-                        </p>
+                        <div className="meta-strip">
+                          {check.issues.map((issue) => (
+                            <span
+                              key={issue}
+                              className="meta-chip meta-chip-warn"
+                            >
+                              {evidenceIssueLabels[issue]}
+                            </span>
+                          ))}
+                        </div>
                       )}
                       {check.correction === "found_on_recheck" && (
                         <p className="time-detail">

@@ -1,6 +1,7 @@
+import { ArrowRight, ChevronDown } from "lucide-react";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
 import { z } from "zod";
+import { Mascot } from "@/components/mascot";
 import { Attribution, LocalTime } from "@/components/ticket-paper";
 import { percent } from "@/lib/format";
 import { durationLabels, finalLabels, intentLabel, sides } from "@/lib/tickets";
@@ -10,6 +11,16 @@ import { actorId } from "@/server/session";
 
 export const dynamic = "force-dynamic";
 const cursorParams = z.object({ before: z.iso.datetime(), id: z.uuid() });
+
+function BreakdownStat({ count, label }: { count: number; label: string }) {
+  return (
+    <div className="breakdown-item">
+      <span className="font-mono text-sm font-semibold text-foreground">
+        {count} {label}
+      </span>
+    </div>
+  );
+}
 
 export default async function RecordPage({
   searchParams,
@@ -33,7 +44,8 @@ export default async function RecordPage({
     <main className="shell max-w-[760px] space-y-6 pt-8 pb-16" id="main">
       <h1 className="text-4xl font-bold tracking-tight">My Record</h1>
       {!record || !summary?.total ? (
-        <div className="space-y-4">
+        <div className="max-w-md space-y-4 rounded-xl border border-[var(--border)] bg-surface p-6">
+          <Mascot pose="default" className="size-16" />
           <p className="text-muted">
             Your tickets will show up here after you put them on ice.
           </p>
@@ -55,64 +67,120 @@ export default async function RecordPage({
               <dd>
                 {summary.ready > 0 ||
                 summary.active > 0 ||
-                summary.endedEarly > 0
-                  ? [
-                      summary.ready ? `${summary.ready} ready` : "",
-                      summary.active ? `${summary.active} on ice` : "",
-                      summary.endedEarly
-                        ? `${summary.endedEarly} ended early`
-                        : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")
-                  : `${summary.total} opened`}
+                summary.endedEarly > 0 ? (
+                  <div className="flex flex-wrap gap-1.5 font-sans">
+                    {summary.ready > 0 && (
+                      <span className="meta-chip meta-chip-ice font-mono font-semibold">
+                        {summary.ready} ready
+                      </span>
+                    )}
+                    {summary.active > 0 && (
+                      <span className="meta-chip font-mono font-semibold">
+                        {summary.active} on ice
+                      </span>
+                    )}
+                    {summary.endedEarly > 0 && (
+                      <span className="meta-chip font-mono font-semibold">
+                        {summary.endedEarly} ended early
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  `${summary.total} opened`
+                )}
               </dd>
             </div>
             <div className="record-stat">
               <dt>Self-reported waits</dt>
-              <dd>
-                {summary.held} held · {summary.caved} caved
+              <dd className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <span>{summary.held} held</span>
+                <span className="text-muted">{summary.caved} caved</span>
               </dd>
             </div>
             <div className="record-stat">
               <dt>Passed or kept</dt>
               <dd>
-                {summary.decisions.buy.pass + summary.decisions.sell.pass} of{" "}
-                {summary.total}
+                {summary.decisions.buy.pass + summary.decisions.sell.pass}{" "}
+                <span className="font-sans text-sm font-normal text-muted">
+                  of {summary.total}
+                </span>
               </dd>
             </div>
           </dl>
-          <details className="rounded-lg border border-[var(--control-border)] bg-surface px-4">
-            <summary className="py-3 font-semibold">
-              {summary.total} {summary.total === 1 ? "ticket" : "tickets"}
+          <details className="disclosure rounded-xl border border-[var(--border)] bg-surface px-4">
+            <summary className="py-3">
+              <span className="flex items-center gap-2">
+                <span>
+                  {summary.total} {summary.total === 1 ? "ticket" : "tickets"}
+                </span>
+                <span className="text-xs font-normal text-muted">
+                  Full breakdown
+                </span>
+              </span>
+              <ChevronDown
+                size={16}
+                className="disclosure-chevron"
+                aria-hidden="true"
+              />
             </summary>
-            <dl className="measurements pb-4">
-              <div>
-                <dt>Self-reported waits</dt>
-                <dd>
-                  {summary.held} held · {summary.caved} caved ·{" "}
-                  {summary.noAdherence} unanswered out of {summary.total}
-                </dd>
-              </div>
-              <div>
-                <dt>Trade reports</dt>
-                <dd>
+            <div className="space-y-4 border-t border-[var(--border)] py-4 text-sm">
+              <section aria-label="Self-reported waits">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 className="font-semibold text-foreground">
+                    Self-reported waits
+                  </h2>
+                  <span className="text-xs text-muted">
+                    out of {summary.total}
+                  </span>
+                </div>
+                <div className="breakdown-grid">
+                  <BreakdownStat count={summary.held} label="held" />
+                  <BreakdownStat count={summary.caved} label="caved" />
+                  <BreakdownStat
+                    count={summary.noAdherence}
+                    label="unanswered"
+                  />
+                </div>
+              </section>
+              <div className="meta-pair">
+                <span className="font-semibold text-foreground">
+                  Trade reports
+                </span>
+                <span className="font-mono font-semibold">
                   {summary.reported} of {summary.total} tickets
-                </dd>
+                </span>
               </div>
               {sides.map((side) => {
                 const decision = summary.decisions[side];
                 return (
-                  <div key={side}>
-                    <dt>
-                      {intentLabel(side)} · {decision.total} tickets
-                    </dt>
-                    <dd>
-                      {decision.pass} {side === "buy" ? "passed" : "kept"} ·{" "}
-                      {decision.thinking} considering · {decision.proceed}{" "}
-                      intend to proceed · {decision.unanswered} unanswered
-                    </dd>
-                  </div>
+                  <section key={side} aria-label={intentLabel(side)}>
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <h2 className="font-semibold text-foreground">
+                        {intentLabel(side)}
+                      </h2>
+                      <span className="text-xs text-muted">
+                        {decision.total} tickets
+                      </span>
+                    </div>
+                    <div className="breakdown-grid">
+                      <BreakdownStat
+                        count={decision.pass}
+                        label={side === "buy" ? "passed" : "kept"}
+                      />
+                      <BreakdownStat
+                        count={decision.thinking}
+                        label="considering"
+                      />
+                      <BreakdownStat
+                        count={decision.proceed}
+                        label="intend to proceed"
+                      />
+                      <BreakdownStat
+                        count={decision.unanswered}
+                        label="unanswered"
+                      />
+                    </div>
+                  </section>
                 );
               })}
               {sides
@@ -122,66 +190,134 @@ export default async function RecordPage({
                   const total = summary.decisions[side].total;
                   if (wallet.unchecked === total && !wallet.reportedOnly)
                     return null;
+                  const earlyCount =
+                    wallet.reportedOnly + wallet.observedOnly + wallet.both;
                   return (
-                    <div key={side}>
-                      <dt>Wallet checks · {intentLabel(side)}</dt>
-                      <dd>
-                        {wallet.found} with a match · {wallet.none_found} with
-                        no match · {wallet.inconclusive} inconclusive ·{" "}
-                        {wallet.checking} pending or unopened ·{" "}
-                        {wallet.unchecked} unchecked out of {total}
-                      </dd>
-                      <dd>
-                        {wallet.reportedOnly +
-                          wallet.observedOnly +
-                          wallet.both}{" "}
-                        of {total} tickets with early activity (
-                        {wallet.reportedOnly} reported only ·{" "}
-                        {wallet.observedOnly} address match only · {wallet.both}{" "}
-                        both)
-                      </dd>
-                    </div>
+                    <section
+                      key={side}
+                      aria-label={`Wallet checks for ${intentLabel(side)}`}
+                    >
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <h2 className="font-semibold text-foreground">
+                          Wallet checks ({intentLabel(side)})
+                        </h2>
+                        <span className="text-xs text-muted">
+                          out of {total}
+                        </span>
+                      </div>
+                      <div className="breakdown-grid">
+                        <BreakdownStat
+                          count={wallet.found}
+                          label="with a match"
+                        />
+                        <BreakdownStat
+                          count={wallet.none_found}
+                          label="with no match"
+                        />
+                        <BreakdownStat
+                          count={wallet.inconclusive}
+                          label="inconclusive"
+                        />
+                        <BreakdownStat
+                          count={wallet.checking}
+                          label="pending or unopened"
+                        />
+                        <BreakdownStat
+                          count={wallet.unchecked}
+                          label="unchecked"
+                        />
+                      </div>
+                      <p className="time-detail mt-2">
+                        {earlyCount} of {total} tickets with early activity:{" "}
+                        {wallet.reportedOnly} reported only,{" "}
+                        {wallet.observedOnly} address match only, {wallet.both}{" "}
+                        both.
+                      </p>
+                    </section>
                   );
                 })}
-              <div>
-                <dt>Observed prices · {summary.windowLabel}</dt>
-                <dd>
-                  {summary.market.higher} higher · {summary.market.lower} lower
-                  · {summary.market.unchanged} unchanged ·{" "}
-                  {summary.market.unavailable} unavailable ·{" "}
-                  {summary.market.pending} pending · {summary.market.unopened}{" "}
-                  unopened out of {summary.total}
-                </dd>
-              </div>
-              {summary.reasons.length > 0 && (
-                <div>
-                  <dt>Reasons recorded</dt>
-                  <dd className="space-y-1">
-                    {summary.reasons.map((item) => {
-                      const parts = [
-                        item.pass > 0
-                          ? `${item.pass} ${item.side === "buy" ? "passed" : "kept"}`
-                          : "",
-                        item.thinking > 0 ? `${item.thinking} considering` : "",
-                        item.proceed > 0 ? `${item.proceed} proceed` : "",
-                        item.unanswered > 0
-                          ? `${item.unanswered} unanswered`
-                          : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" · ");
-                      return (
-                        <div key={`${item.side}:${item.reason}`}>
-                          “{item.reason}” ({item.side}) · {item.total}{" "}
-                          {item.total === 1 ? "ticket" : "tickets"}
-                          {parts ? ` · ${parts}` : ""}
-                        </div>
-                      );
-                    })}
-                  </dd>
+              <section aria-label="Observed prices">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 className="font-semibold text-foreground">
+                    Observed prices ({summary.windowLabel})
+                  </h2>
+                  <span className="text-xs text-muted">
+                    out of {summary.total}
+                  </span>
                 </div>
+                <div className="breakdown-grid">
+                  <BreakdownStat count={summary.market.higher} label="higher" />
+                  <BreakdownStat count={summary.market.lower} label="lower" />
+                  <BreakdownStat
+                    count={summary.market.unchanged}
+                    label="unchanged"
+                  />
+                  <BreakdownStat
+                    count={summary.market.unavailable}
+                    label="unavailable"
+                  />
+                  <BreakdownStat
+                    count={summary.market.pending}
+                    label="pending"
+                  />
+                  <BreakdownStat
+                    count={summary.market.unopened}
+                    label="unopened"
+                  />
+                </div>
+              </section>
+              {summary.reasons.length > 0 && (
+                <section aria-label="Reasons recorded">
+                  <h2 className="font-semibold text-foreground">
+                    Reasons recorded
+                  </h2>
+                  <ul className="mt-2 space-y-2">
+                    {summary.reasons.map((item) => (
+                      <li
+                        key={`${item.side}:${item.reason}`}
+                        className="rounded-lg bg-[var(--surface-muted)] p-3"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="flex flex-wrap items-center gap-2">
+                            <span className="meta-chip meta-chip-heat">
+                              {item.side === "buy" ? "Buy" : "Sell"}
+                            </span>
+                            <span className="font-medium">“{item.reason}”</span>
+                          </span>
+                          <span className="font-mono text-xs font-semibold text-muted">
+                            {item.total}{" "}
+                            {item.total === 1 ? "ticket" : "tickets"}
+                          </span>
+                        </div>
+                        <div className="meta-strip mt-2">
+                          {item.pass > 0 && (
+                            <span className="meta-chip bg-surface">
+                              {item.pass}{" "}
+                              {item.side === "buy" ? "passed" : "kept"}
+                            </span>
+                          )}
+                          {item.thinking > 0 && (
+                            <span className="meta-chip bg-surface">
+                              {item.thinking} considering
+                            </span>
+                          )}
+                          {item.proceed > 0 && (
+                            <span className="meta-chip bg-surface">
+                              {item.proceed} proceed
+                            </span>
+                          )}
+                          {item.unanswered > 0 && (
+                            <span className="meta-chip bg-surface">
+                              {item.unanswered} unanswered
+                            </span>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               )}
-            </dl>
+            </div>
           </details>
           <ul className="grid gap-3">
             {record.tickets.map((ticket) => {
@@ -192,53 +328,88 @@ export default async function RecordPage({
                   : ticket.ready
                     ? "Ready to thaw"
                     : "On ice";
+              const rowClass =
+                state === "Ready to thaw"
+                  ? "stub-row stub-row-ready"
+                  : state === "On ice"
+                    ? "stub-row stub-row-ice"
+                    : "stub-row";
               return (
                 <li key={ticket.id}>
                   <Link
                     href={`/tickets/${ticket.id}`}
                     prefetch={false}
-                    className={`grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded-lg border border-[var(--control-border)] bg-surface p-4 hover:bg-[var(--surface-muted)] ${state === "On ice" ? "border-l-4 border-l-[var(--ice-edge)]" : ""}`}
+                    className={rowClass}
                   >
-                    <div className="min-w-0 break-words">
-                      <strong>
-                        {ticket.name}{" "}
-                        <span className="text-sm text-muted">
+                    <div className="min-w-0 space-y-1.5 break-words">
+                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                        <strong>{ticket.name}</strong>
+                        <span className="meta-chip meta-chip-mono">
                           {ticket.symbol}
                         </span>
-                      </strong>
-                      <p className="text-sm">
-                        {intentLabel(ticket.side)} · {ticket.reason}
-                      </p>
-                      <p className="time-detail">
-                        <LocalTime value={ticket.joinedAt} /> ·{" "}
-                        {durationLabels[ticket.duration]}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-sm">
+                        <span className="meta-chip meta-chip-heat">
+                          {intentLabel(ticket.side)}
+                        </span>
+                        <span>{ticket.reason}</span>
+                      </div>
+                      <div className="meta-strip">
                         {ticket.opened &&
-                          (ticket.change !== null
-                            ? ` · ${percent(ticket.change)}${ticket.timing === "late" ? " · Late sample" : ""}`
-                            : ticket.market === "pending"
-                              ? " · Price pending"
-                              : " · Price unavailable")}
+                          (ticket.change !== null ? (
+                            <span className="meta-chip meta-chip-mono">
+                              {percent(ticket.change)}
+                            </span>
+                          ) : (
+                            <span>
+                              {ticket.market === "pending"
+                                ? "Price pending"
+                                : "Price unavailable"}
+                            </span>
+                          ))}
                         {ticket.opened &&
-                          (ticket.final
-                            ? ` · ${finalLabels[ticket.side][ticket.final]}`
-                            : " · No final decision")}
-                      </p>
-                      {(ticket.opened || ticket.evidence !== "unchecked") && (
-                        <p className="time-detail">
-                          {ticket.opened
-                            ? evidenceLabel(ticket.evidence, ticket.side)
-                            : "Wallet check selected"}
-                        </p>
-                      )}
+                          ticket.change !== null &&
+                          ticket.timing === "late" && (
+                            <span className="meta-chip meta-chip-warn">
+                              Late sample
+                            </span>
+                          )}
+                        {ticket.opened && (
+                          <span className="meta-chip">
+                            {ticket.final
+                              ? finalLabels[ticket.side][ticket.final]
+                              : "No final decision"}
+                          </span>
+                        )}
+                        <span className="meta-chip meta-chip-mono">
+                          {durationLabels[ticket.duration]}
+                        </span>
+                        <span>
+                          <LocalTime value={ticket.joinedAt} />
+                        </span>
+                        {(ticket.opened || ticket.evidence !== "unchecked") && (
+                          <span className="meta-chip">
+                            {ticket.opened
+                              ? evidenceLabel(ticket.evidence, ticket.side)
+                              : "Wallet check selected"}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <span className="flex items-center gap-2">
-                      <span className="ticket-stamp font-mono text-xs">
+                    <span className="flex shrink-0 items-center gap-2">
+                      <span
+                        className={
+                          state === "Ready to thaw" || state === "On ice"
+                            ? "ticket-stamp bg-[var(--ice)]"
+                            : "ticket-stamp"
+                        }
+                      >
                         {state}
                       </span>
                       <ArrowRight
                         size={16}
                         aria-hidden="true"
-                        className="hidden sm:block"
+                        className="arrow-nudge hidden text-muted sm:block"
                       />
                     </span>
                   </Link>

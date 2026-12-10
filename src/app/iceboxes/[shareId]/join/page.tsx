@@ -1,3 +1,4 @@
+import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
@@ -27,30 +28,30 @@ export default async function JoinIcebox({
   return (
     <main className="shell home" id="main">
       <Link
-        className="back-link"
+        className="back-link mb-4"
         href={`/iceboxes/${icebox.shareId}`}
         prefetch={false}
       >
-        View Icebox
+        <ArrowLeft size={17} aria-hidden="true" /> View Icebox
       </Link>
-      <div className="mb-5">
+      <div className="mb-6 max-w-[560px] rounded-xl border border-[var(--border)] bg-surface p-5">
         <h1 className="text-3xl font-bold">
           {active ? "Join the Icebox" : "This Icebox has closed"}
         </h1>
         {active && (
-          <>
+          <div className="mt-3">
             <IceboxCountdown
               key={icebox.serverNow}
               deadline={icebox.deadline}
               serverNow={icebox.serverNow}
             />
-            <p className="time-detail">
+            <p className="time-detail mt-2">
               Ends <LocalTime value={icebox.deadline} />
             </p>
-            <p className="mt-2">
+            <p className="mt-2 text-sm text-muted">
               Your private wait and any wallet check begin when you join.
             </p>
-          </>
+          </div>
         )}
       </div>
       {active && (
