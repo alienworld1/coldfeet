@@ -38,9 +38,7 @@ function projectPublication(
       signature: row.includeSignature,
     },
   };
-  const revision = createHash("sha256")
-    .update(JSON.stringify([settings, row.withdrawnAt]))
-    .digest("hex");
+  const revision = createHash("sha256").update(row.revision).digest("hex");
   return { settings: row.withdrawnAt === null ? settings : null, revision };
 }
 
@@ -136,6 +134,7 @@ export async function publishTicket(
         target: publications.participationId,
         set: {
           ...values,
+          revision: sql`excluded.revision`,
           slug: sql`case when ${publications.withdrawnAt} is null then ${publications.slug} else excluded.slug end`,
           publishedAt: sql`case when ${publications.withdrawnAt} is null then ${publications.publishedAt} else excluded.published_at end`,
           withdrawnAt: null,
@@ -158,7 +157,11 @@ export async function withdrawTicket(
     requireRevision(current, revision);
     const [withdrawn] = await tx
       .update(publications)
-      .set({ withdrawnAt: sql`clock_timestamp()`, blindConsent: false })
+      .set({
+        withdrawnAt: sql`clock_timestamp()`,
+        blindConsent: false,
+        revision: sql`gen_random_uuid()`,
+      })
       .where(eq(publications.participationId, id))
       .returning();
     return projectPublication(withdrawn);

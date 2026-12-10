@@ -36,6 +36,13 @@
       "when": 1796889984472,
       "tag": "0004_ticket_publications",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796894173579,
+      "tag": "0005_publication_revision",
+      "breakpoints": true
     }
   ]
 }

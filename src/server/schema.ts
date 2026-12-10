@@ -227,6 +227,7 @@ export const publications = app.table("publications", {
     .primaryKey()
     .references(() => participations.id, { onDelete: "cascade" }),
   slug: uuid().notNull().unique().defaultRandom(),
+  revision: uuid().notNull().defaultRandom(),
   includeNote: boolean("include_note").notNull(),
   includeAmount: boolean("include_amount").notNull(),
   includeAddress: boolean("include_address").notNull(),

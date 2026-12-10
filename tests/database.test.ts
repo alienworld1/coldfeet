@@ -1323,13 +1323,25 @@ describe.skipIf(!testUrl)("isolated PostgreSQL ticket lifecycle", () => {
       ).rejects.toMatchObject({
         code: "PUBLICATION_CHANGED",
       });
+      const redactedAgain = await publishTicket(pilotOwner.id, first, {
+        ...consent,
+        revision: changed.revision,
+      });
+      await expect(
+        publishTicket(pilotOwner.id, first, {
+          ...consent,
+          fields: { ...fields, note: true },
+          revision: laterRevision,
+        }),
+      ).rejects.toMatchObject({ code: "PUBLICATION_CHANGED" });
+      expect((await publishedTicket(later.slug))?.disclosed).toEqual({});
       const withdrawn = await withdrawTicket(
         pilotOwner.id,
         first,
-        changed.revision,
+        redactedAgain.revision,
       );
       expect(
-        await withdrawTicket(pilotOwner.id, first, changed.revision),
+        await withdrawTicket(pilotOwner.id, first, redactedAgain.revision),
       ).toEqual(withdrawn);
       expect(withdrawn.settings).toBeNull();
       await expect(
