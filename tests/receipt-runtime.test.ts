@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { formatTextSummary } from "@/lib/sharing";
 import type { MarketAttempt, TicketView } from "@/lib/tickets";
 import { receiptData } from "@/server/receipt/receipt-data";
 import {
@@ -189,4 +190,138 @@ it("times an attributed historical fixture from the actual late join and fits th
       ["IHDR", "IDAT", "IEND"].includes(chunk),
     ),
   ).toBe(true);
+});
+
+it("renders a decision-only receipt without CoinGecko data even on early-ended tickets", async () => {
+  const earlyTicket: Extract<TicketView, { state: "opened" }> = {
+    ...ticket,
+    endedEarlyAt: "2026-12-10T12:03:48Z",
+    serverNow: "2026-12-10T12:03:50Z",
+    reflection: "pass",
+    final: "pass",
+    result: null,
+    chart: { status: "pending" },
+  };
+  const data = receiptData(earlyTicket, standard, false);
+  expect(data.market).toBeNull();
+  expect(data.endedEarlySeconds).toBe(228);
+  expect(data.disclosed).toEqual({});
+
+  const svg = await renderReceiptSvg(data, false);
+  const text = svgText(svg);
+  expect(text).toContain("Ended wait after 03:48");
+  expect(text).toContain("Before opening");
+  expect(text).toContain("Decision");
+  expect(text).toContain("ColdFeet");
+  expect(text).toContain("Decision receipt");
+  expect(text).not.toContain("Powered by CoinGecko");
+  expect(text).not.toContain("coingecko.com");
+  expect(text).not.toContain("-5.12");
+  expect(text).not.toContain("Sampled after the deadline");
+  expect(text).not.toContain("Tracked pool price");
+  expect(text).not.toContain("Private note");
+  expect(text).not.toContain("412.73");
+  expect(text).not.toContain(address);
+
+  const png = await renderReceipt(data);
+  expect(png.readUInt32BE(16)).toBe(1080);
+  expect(png.readUInt32BE(20)).toBe(1350);
+  expect(
+    pngChunks(png).every((chunk) => ["IHDR", "IDAT", "IEND"].includes(chunk)),
+  ).toBe(true);
+});
+
+it("renders a decision-only confession receipt with maximum disclosures within bounds", async () => {
+  const withWallet: Extract<TicketView, { state: "opened" }> = {
+    ...ticket,
+    icebox: {
+      shareId: "private icebox",
+      shareReason: false,
+      joinedAt: "2026-12-10T12:01:00Z",
+    },
+    evidence: {
+      status: "found",
+      address,
+      startsAt: "2026-12-10T12:01:00Z",
+      endsAt: ticket.deadline,
+      recheckAt: null,
+      history: [
+        {
+          sequence: 1,
+          checkedAt: ticket.serverNow,
+          outcome: "found",
+          correction: null,
+          firstQueriedAt: null,
+          pages: 1,
+          reachedEnd: false,
+          candidates: 1,
+          transactionsChecked: 1,
+          issues: [],
+          matches: [
+            {
+              signature,
+              blockAt: "2026-12-10T12:02:10Z",
+              basis: "finalized_swap",
+            },
+          ],
+        },
+      ],
+    },
+  };
+  const data = receiptData(
+    withWallet,
+    {
+      kind: "confession",
+      fields: { note: true, amount: true, address: true, signature: true },
+    },
+    false,
+  );
+  expect(data.market).toBeNull();
+  expect(data.confession?.elapsed).toBe(70);
+
+  const svg = await renderReceiptSvg(data, false);
+  const text = svgText(svg);
+  expect(text).toContain("01:10 after joining");
+  expect(text).toContain("Early purchase found in monitored wallet");
+  expect(text).toContain("Decision receipt");
+  expect(text).not.toContain("CoinGecko");
+  expect(text).not.toContain("-5.12");
+
+  const textBaselines = [...svg.matchAll(/<text[^>]+ y="([\d.]+)"/g)].map(
+    (match) => Number(match[1]),
+  );
+  expect(textBaselines.length).toBeGreaterThan(20);
+  expect(Math.max(...textBaselines)).toBeLessThanOrEqual(1350 - 72 - 20);
+  expect(
+    pngChunks(await renderReceipt(data)).every((chunk) =>
+      ["IHDR", "IDAT", "IEND"].includes(chunk),
+    ),
+  ).toBe(true);
+});
+
+it("formats plaintext summaries with privacy defaults and optional market exclusion", () => {
+  const hidden = formatTextSummary(ticket, {
+    fields: none,
+    kind: "standard",
+    includeMarket: false,
+  });
+  expect(hidden).toContain("ColdFeet ticket");
+  expect(hidden).toContain("Almost bought: It's pumping.");
+  expect(hidden).toContain("Decision: Pass");
+  expect(hidden).not.toContain("Private note");
+  expect(hidden).not.toContain("412.73");
+  expect(hidden).not.toContain(address);
+  expect(hidden).not.toContain("-5.12");
+  expect(hidden).not.toContain("CoinGecko");
+
+  const withMarket = formatTextSummary(ticket, {
+    fields: { ...none, amount: true, note: true },
+    kind: "confession",
+    includeMarket: true,
+  });
+  expect(withMarket).toContain("ColdFeet confession");
+  expect(withMarket).toContain("Reported an early trade");
+  expect(withMarket).toContain("Tracked pool price: -5.12% (CoinGecko API)");
+  expect(withMarket).toContain("Intended amount: $412.73");
+  expect(withMarket).toContain("Note: Private note");
 });

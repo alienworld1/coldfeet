@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { sharingEnabled } from "@/server/config";
-import { notFound, RequestError } from "@/server/errors";
+import { notFound } from "@/server/errors";
 import { handle, privateHeaders, readJson, sameOrigin } from "@/server/http";
 import { requireRate } from "@/server/rate-limit";
 import { receiptData } from "@/server/receipt/receipt-data";
@@ -22,16 +22,13 @@ export function POST(
     if (!id.success) throw notFound();
     const actor = await refreshSession();
     if (!actor) throw notFound();
-    if (!sharingEnabled()) {
-      throw new RequestError(
-        503,
-        "SHARING_UNAVAILABLE",
-        "Receipt export is unavailable.",
-      );
-    }
     const input = await readJson(request, receiptInput);
     await requireRate("receipt", actor, 5);
-    const data = receiptData(await getTicket(actor, id.data), input);
+    const data = receiptData(
+      await getTicket(actor, id.data),
+      input,
+      sharingEnabled(),
+    );
     const png = await renderReceipt(data);
     return new Response(new Uint8Array(png), {
       headers: {

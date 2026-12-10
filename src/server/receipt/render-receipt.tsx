@@ -7,7 +7,12 @@ import satori from "satori";
 import { Mascot } from "@/components/mascot";
 import { clockLabel, money, percent, shortAddress } from "@/lib/format";
 import { timingLabels } from "@/lib/sharing";
-import { durationLabels, finalLabels, intentLabel } from "@/lib/tickets";
+import {
+  durationLabels,
+  finalLabels,
+  intentLabel,
+  reflectionLabels,
+} from "@/lib/tickets";
 import type { Receipt } from "./receipt-data";
 
 const ink = "#172d43";
@@ -62,20 +67,10 @@ function changeLabel(change: string | null) {
 }
 
 function ReceiptCard({ data }: { data: Receipt }) {
-  const { disclosed, start, expiry, confession } = data;
-  const freshness =
-    expiry && expiry.freshness !== start.freshness
-      ? `Freshness ${start.freshness} at start, ${expiry.freshness} at expiry`
-      : `Provider freshness ${start.freshness}`;
+  const { disclosed, confession, market } = data;
   const decision = data.final
     ? finalLabels[data.side][data.final]
     : "No decision recorded";
-  const marketInterval =
-    start.fetchedAt && expiry?.fetchedAt
-      ? `${utc(start.fetchedAt)} to ${utc(expiry.fetchedAt)} UTC`
-      : start.fetchedAt
-        ? `Start sample ${utc(start.fetchedAt)} UTC`
-        : "Start sample time unavailable";
   const name = data.name.replace(/\s+/g, " ");
   const note = disclosed.note?.replace(/\s+/g, " ").trim();
   const compact =
@@ -216,67 +211,11 @@ function ReceiptCard({ data }: { data: Receipt }) {
             {confession.reported && <div>Reported an early trade</div>}
           </div>
         )}
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: compact ? 3 : 10,
-            background: "#e4ebeb",
-            borderRadius: 14,
-            padding: compact ? "9px 16px" : "25px 28px",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              flexDirection: compact ? "row" : "column",
-              flexWrap: compact ? "wrap" : "nowrap",
-              alignItems: compact ? "center" : "flex-start",
-              gap: compact ? 10 : 0,
-              fontSize: compact ? 26 : 34,
-            }}
-          >
-            Tracked pool price
-            <span
-              style={{
-                fontFamily: "IBM Plex Mono",
-                fontSize: compact
-                  ? data.change === null
-                    ? 30
-                    : 45
-                  : data.change === null
-                    ? 48
-                    : 80,
-              }}
-            >
-              {changeLabel(data.change)}
-            </span>
-          </div>
-          <div
-            style={{
-              color: muted,
-              fontSize: compact ? 25 : 35,
-              overflowWrap: "break-word",
-            }}
-          >
-            {timingLabels[data.timing]} · {freshness}
-          </div>
-          <div
-            style={{
-              color: muted,
-              fontFamily: "IBM Plex Mono",
-              fontSize: compact ? 23 : 30,
-              overflowWrap: "break-word",
-            }}
-          >
-            {marketInterval}
-          </div>
-          {!expiry?.fetchedAt && (
-            <div style={{ color: muted, fontSize: compact ? 25 : 32 }}>
-              Scheduled expiry {utc(data.deadline)} UTC
-            </div>
-          )}
-        </div>
+        {market ? (
+          <MarketBox data={data} market={market} compact={compact} />
+        ) : (
+          <DecisionBox data={data} compact={compact} />
+        )}
         {disclosed.amount && (
           <div style={{ fontSize: compact ? 27 : 34 }}>
             Intended amount · {money(disclosed.amount)}
@@ -328,9 +267,138 @@ function ReceiptCard({ data }: { data: Receipt }) {
             fontSize: compact ? 26 : 32,
           }}
         >
-          Powered by CoinGecko API · coingecko.com/en/api
+          {market
+            ? "Powered by CoinGecko API · coingecko.com/en/api"
+            : "ColdFeet · Decision receipt"}
         </div>
       </div>
+    </div>
+  );
+}
+
+function MarketBox({
+  data,
+  market,
+  compact,
+}: {
+  data: Receipt;
+  market: NonNullable<Receipt["market"]>;
+  compact: boolean;
+}) {
+  const { start, expiry } = market;
+  const freshness =
+    expiry && expiry.freshness !== start.freshness
+      ? `Freshness ${start.freshness} at start, ${expiry.freshness} at expiry`
+      : `Provider freshness ${start.freshness}`;
+  const marketInterval =
+    start.fetchedAt && expiry?.fetchedAt
+      ? `${utc(start.fetchedAt)} to ${utc(expiry.fetchedAt)} UTC`
+      : start.fetchedAt
+        ? `Start sample ${utc(start.fetchedAt)} UTC`
+        : "Start sample time unavailable";
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: compact ? 3 : 10,
+        background: "#e4ebeb",
+        borderRadius: 14,
+        padding: compact ? "9px 16px" : "25px 28px",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          flexDirection: compact ? "row" : "column",
+          flexWrap: compact ? "wrap" : "nowrap",
+          alignItems: compact ? "center" : "flex-start",
+          gap: compact ? 10 : 0,
+          fontSize: compact ? 26 : 34,
+        }}
+      >
+        Tracked pool price
+        <span
+          style={{
+            fontFamily: "IBM Plex Mono",
+            fontSize: compact
+              ? market.change === null
+                ? 30
+                : 45
+              : market.change === null
+                ? 48
+                : 80,
+          }}
+        >
+          {changeLabel(market.change)}
+        </span>
+      </div>
+      <div
+        style={{
+          color: muted,
+          fontSize: compact ? 25 : 35,
+          overflowWrap: "break-word",
+        }}
+      >
+        {timingLabels[market.timing]} · {freshness}
+      </div>
+      <div
+        style={{
+          color: muted,
+          fontFamily: "IBM Plex Mono",
+          fontSize: compact ? 23 : 30,
+          overflowWrap: "break-word",
+        }}
+      >
+        {marketInterval}
+      </div>
+      {!expiry?.fetchedAt && (
+        <div style={{ color: muted, fontSize: compact ? 25 : 32 }}>
+          Scheduled expiry {utc(data.deadline)} UTC
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DecisionBox({ data, compact }: { data: Receipt; compact: boolean }) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: compact ? 4 : 10,
+        background: "#e4ebeb",
+        borderRadius: 14,
+        padding: compact ? "12px 16px" : "25px 28px",
+      }}
+    >
+      <div
+        style={{
+          fontFamily: "Space Grotesk",
+          fontSize: compact ? 30 : 42,
+          lineHeight: 1.1,
+        }}
+      >
+        {data.endedEarlySeconds !== null
+          ? `Ended wait after ${clockLabel(data.endedEarlySeconds)}`
+          : `${durationLabels[data.duration]} cooldown completed`}
+      </div>
+      <div
+        style={{
+          color: muted,
+          fontFamily: "IBM Plex Mono",
+          fontSize: compact ? 23 : 30,
+          overflowWrap: "break-word",
+        }}
+      >
+        {utc(data.startsAt)} to {utc(data.endedEarlyAt ?? data.deadline)} UTC
+      </div>
+      {data.reflection !== "skip" && (
+        <div style={{ color: muted, fontSize: compact ? 25 : 33 }}>
+          Before opening · {reflectionLabels[data.side][data.reflection]}
+        </div>
+      )}
     </div>
   );
 }

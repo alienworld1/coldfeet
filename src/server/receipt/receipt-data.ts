@@ -1,6 +1,6 @@
 import "server-only";
 import {
-  canShareTicket,
+  canExportReceipt,
   earlyTradeFacts,
   type Disclosure,
 } from "@/lib/sharing";
@@ -16,11 +16,17 @@ export type Receipt = Pick<
   TicketView,
   "name" | "symbol" | "mint" | "side" | "reason" | "duration" | "deadline"
 > & {
+  startsAt: string;
+  endedEarlyAt: string | null;
+  endedEarlySeconds: number | null;
+  reflection: Extract<TicketView, { state: "opened" }>["reflection"];
   final: Extract<TicketView, { state: "opened" }>["final"];
-  start: Pick<MarketAttempt, "fetchedAt" | "freshness">;
-  timing: MarketResult["timing"];
-  change: string | null;
-  expiry: Pick<MarketAttempt, "fetchedAt" | "freshness"> | null;
+  market: {
+    start: Pick<MarketAttempt, "fetchedAt" | "freshness">;
+    timing: MarketResult["timing"];
+    change: string | null;
+    expiry: Pick<MarketAttempt, "fetchedAt" | "freshness"> | null;
+  } | null;
   disclosed: Disclosure;
   confession: {
     reported: boolean;
@@ -32,13 +38,20 @@ export type Receipt = Pick<
 export function receiptData(
   ticket: TicketView | null,
   input: ReceiptInput,
+  includeMarket = true,
 ): Receipt {
   if (!ticket) throw notFound();
-  if (ticket.state !== "opened" || !canShareTicket(ticket) || !ticket.result) {
+  if (
+    ticket.state !== "opened" ||
+    !canExportReceipt(ticket, includeMarket) ||
+    (includeMarket && !ticket.result)
+  ) {
     throw new RequestError(
       409,
       "TICKET_UNFINISHED",
-      "Thaw the ticket after its cooldown and wait for the market result to settle.",
+      includeMarket
+        ? "Thaw the ticket after its cooldown and wait for the market result to settle."
+        : "Thaw the ticket before exporting a receipt.",
     );
   }
   const { fields, kind } = input;
@@ -53,6 +66,11 @@ export function receiptData(
   const seconds = match
     ? Math.floor((Date.parse(match.blockAt) - Date.parse(startsAt)) / 1000)
     : NaN;
+  const endedSecs = ticket.endedEarlyAt
+    ? Math.floor(
+        (Date.parse(ticket.endedEarlyAt) - Date.parse(startsAt)) / 1000,
+      )
+    : NaN;
 
   return {
     name: ticket.name,
@@ -61,18 +79,28 @@ export function receiptData(
     side: ticket.side,
     reason: ticket.reason,
     duration: ticket.duration,
+    startsAt,
+    endedEarlyAt: ticket.endedEarlyAt,
+    endedEarlySeconds:
+      Number.isFinite(endedSecs) && endedSecs >= 0 ? endedSecs : null,
+    reflection: ticket.reflection,
     final: ticket.final,
     deadline: ticket.deadline,
-    timing: ticket.result.timing,
-    change: ticket.result.change,
-    start: {
-      fetchedAt: ticket.start.fetchedAt,
-      freshness: ticket.start.freshness,
-    },
-    expiry: ticket.result.expiry && {
-      fetchedAt: ticket.result.expiry.fetchedAt,
-      freshness: ticket.result.expiry.freshness,
-    },
+    market:
+      includeMarket && ticket.result
+        ? {
+            timing: ticket.result.timing,
+            change: ticket.result.change,
+            start: {
+              fetchedAt: ticket.start.fetchedAt,
+              freshness: ticket.start.freshness,
+            },
+            expiry: ticket.result.expiry && {
+              fetchedAt: ticket.result.expiry.fetchedAt,
+              freshness: ticket.result.expiry.freshness,
+            },
+          }
+        : null,
     disclosed: {
       ...(fields.note && ticket.note && { note: ticket.note }),
       ...(fields.amount && ticket.amount && { amount: ticket.amount }),

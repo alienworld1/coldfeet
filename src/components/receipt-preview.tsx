@@ -2,25 +2,33 @@
 
 import Image from "next/image";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { formatTextSummary } from "@/lib/sharing";
+import type { TicketView } from "@/lib/tickets";
 import type { DisclosureMask } from "@/server/sharing-input";
 import { ClientError, responseJson } from "./http-client";
 import { DisclosureOptions, readDisclosure } from "./disclosure-options";
 
 export function ReceiptPreview({
+  ticket,
   id,
   fields,
   confess,
+  marketIncluded,
 }: {
+  ticket: Extract<TicketView, { state: "opened" }>;
   id: string;
   fields: DisclosureMask;
   confess: boolean;
+  marketIncluded: boolean;
 }) {
   const [preview, setPreview] = useState<{
     url: string;
     confession: boolean;
   } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+  const formRef = useRef<HTMLFormElement>(null);
   const request = useRef<AbortController | null>(null);
 
   useEffect(() => () => request.current?.abort(), []);
@@ -46,6 +54,7 @@ export function ReceiptPreview({
     request.current = controller;
     setBusy(true);
     setPreview(null);
+    setStatus("");
     setError("");
     try {
       const response = await fetch(`/api/tickets/${id}/receipt`, {
@@ -79,6 +88,25 @@ export function ReceiptPreview({
     }
   }
 
+  async function copySummary(kind: "standard" | "confession") {
+    if (!formRef.current) return;
+    setStatus("");
+    setError("");
+    try {
+      const text = formatTextSummary(ticket, {
+        fields: readDisclosure(new FormData(formRef.current)),
+        kind,
+        includeMarket: marketIncluded,
+      });
+      await navigator.clipboard.writeText(text);
+      setStatus(
+        kind === "confession" ? "Confession copied." : "Summary copied.",
+      );
+    } catch {
+      setError("Couldn't copy the summary. Try again.");
+    }
+  }
+
   return (
     <details
       className="market-details"
@@ -87,15 +115,26 @@ export function ReceiptPreview({
           request.current?.abort();
           setBusy(false);
           setPreview(null);
+          setStatus("");
         }
       }}
     >
       <summary>Receipt</summary>
       <div className="mt-2 space-y-3">
+        {!marketIncluded && (
+          <p className="time-detail">
+            Exports your decision record without market prices.
+          </p>
+        )}
         <form
+          ref={formRef}
           aria-label="Receipt preview options"
           method="post"
-          onChange={() => setPreview(null)}
+          onChange={() => {
+            setPreview(null);
+            setStatus("");
+            setError("");
+          }}
           onSubmit={(event) => void generate(event)}
         >
           <fieldset
@@ -108,14 +147,30 @@ export function ReceiptPreview({
               <button type="submit" className="action action-secondary">
                 Preview receipt
               </button>
+              <button
+                type="button"
+                className="action action-secondary"
+                onClick={() => void copySummary("standard")}
+              >
+                Copy summary
+              </button>
               {confess && (
-                <button
-                  type="submit"
-                  value="confession"
-                  className="action action-secondary"
-                >
-                  Confess &amp; Export
-                </button>
+                <>
+                  <button
+                    type="submit"
+                    value="confession"
+                    className="action action-secondary"
+                  >
+                    Confess &amp; Export
+                  </button>
+                  <button
+                    type="button"
+                    className="action action-secondary"
+                    onClick={() => void copySummary("confession")}
+                  >
+                    Copy confession
+                  </button>
+                </>
               )}
             </div>
           </fieldset>
@@ -123,6 +178,11 @@ export function ReceiptPreview({
         {busy && (
           <p className="time-detail" role="status">
             Rendering your receipt…
+          </p>
+        )}
+        {status && (
+          <p className="time-detail" role="status">
+            {status}
           </p>
         )}
         {error && (

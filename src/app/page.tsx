@@ -4,6 +4,7 @@ import { Mascot } from "@/components/mascot";
 import { StartTicket } from "@/components/start-ticket";
 import { actorId } from "@/server/session";
 import { listTickets } from "@/server/ticket-service";
+import { blindPilotOrder, sharingEnabled } from "@/server/config";
 import { durations } from "@/lib/tickets";
 import { address } from "@/server/market-facts";
 
@@ -20,6 +21,7 @@ export default async function Home({
     (option) => String(option) === params.duration,
   );
   const tickets = actor ? await listTickets(actor) : [];
+  const pilotMode = sharingEnabled() && blindPilotOrder().length > 0;
   return (
     <main className="shell home" id="main">
       <div className="hero">
@@ -30,7 +32,11 @@ export default async function Home({
           <p>Put that decision on ice. Give it a minute.</p>
           <a className="text-action mt-2" href="/blind">
             Blind Thaw{" "}
-            <span className="font-normal">· Try a real past ticket.</span>
+            <span className="font-normal">
+              {pilotMode
+                ? "· Try a real past ticket."
+                : "· Try a recent Solana move."}
+            </span>
           </a>
         </div>
         <div className="hero-art" aria-hidden="true">

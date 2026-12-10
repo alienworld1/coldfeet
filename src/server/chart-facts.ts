@@ -14,7 +14,7 @@ const candle = z.tuple([
 ]);
 const candleEnvelope = z.object({
   data: z.object({
-    attributes: z.object({ ohlcv_list: z.array(candle).max(98) }),
+    attributes: z.object({ ohlcv_list: z.array(candle).max(100) }),
   }),
   // CoinGecko returns the selected asset as meta.base even when token=quote.
   meta: z.object({ base: z.object({ address }) }),
@@ -41,27 +41,21 @@ export function chartQuery(window: ChartWindow) {
   } as const;
 }
 
-export function normalizeChart(
+function collectCandles(
   payload: unknown,
-  window: ChartWindow,
-  fetchedAt: string,
-): CandleSeries | null {
+  mint: string,
+  intervalMs: number,
+  acceptStart?: (startsAtMs: number) => boolean,
+): Candle[] | null {
   const parsed = candleEnvelope.safeParse(payload);
-  if (!parsed.success || parsed.data.meta.base.address !== window.mint)
-    return null;
-  const { intervalMinutes } = chartQuery(window);
-  const interval = intervalMinutes * 60_000;
-  const start = Date.parse(window.startsAt);
-  const end = Date.parse(window.deadline);
-  const first = Math.ceil(start / interval) * interval;
-  const expected = Math.max(0, Math.floor((end - first) / interval));
+  if (!parsed.success || parsed.data.meta.base.address !== mint) return null;
   const rows = new Map<number, { candle: Candle; signature: string }>();
   for (const [timestamp, open, high, low, close, volume] of parsed.data.data
     .attributes.ohlcv_list) {
     const startsAtMs = timestamp * 1000;
-    if (startsAtMs < first || startsAtMs + interval > end) continue;
+    if (acceptStart && !acceptStart(startsAtMs)) continue;
     if (
-      startsAtMs % interval !== 0 ||
+      startsAtMs % intervalMs !== 0 ||
       high < Math.max(open, close, low) ||
       low > Math.min(open, close)
     )
@@ -80,9 +74,37 @@ export function normalizeChart(
       },
     });
   }
-  const candles = [...rows.values()]
+  return [...rows.values()]
     .map((row) => row.candle)
     .sort((a, b) => a.startsAtMs - b.startsAtMs);
+}
+
+/** Parses and validates raw 1-minute CoinGecko OHLCV candles for a token mint. */
+export function parseMinuteCandles(
+  payload: unknown,
+  mint: string,
+): Candle[] | null {
+  return collectCandles(payload, mint, 60_000);
+}
+
+export function normalizeChart(
+  payload: unknown,
+  window: ChartWindow,
+  fetchedAt: string,
+): CandleSeries | null {
+  const { intervalMinutes } = chartQuery(window);
+  const interval = intervalMinutes * 60_000;
+  const start = Date.parse(window.startsAt);
+  const end = Date.parse(window.deadline);
+  const first = Math.ceil(start / interval) * interval;
+  const expected = Math.max(0, Math.floor((end - first) / interval));
+  const candles = collectCandles(
+    payload,
+    window.mint,
+    interval,
+    (startsAtMs) => startsAtMs >= first && startsAtMs + interval <= end,
+  );
+  if (!candles) return null;
   return {
     intervalMinutes,
     expected,

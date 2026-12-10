@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { type FormEvent, useState } from "react";
-import { earlyTradeFacts } from "@/lib/sharing";
+import { canExportReceipt, earlyTradeFacts } from "@/lib/sharing";
 import type { TicketView } from "@/lib/tickets";
 import type { DisclosureMask, PublicationState } from "@/server/sharing-input";
 import { ConfirmAction } from "./confirm-action";
@@ -100,92 +101,103 @@ export function TicketSharing({
       <h3 id="sharing-heading" className="font-semibold">
         Share ticket
       </h3>
-      {enabled && (
+      {canExportReceipt(ticket, enabled) && (
         <ReceiptPreview
+          ticket={ticket}
           id={ticket.id}
           fields={fields}
           confess={reported || !!match}
+          marketIncluded={enabled}
         />
       )}
-      <details className="market-details">
-        <summary>Open Record{publication ? " · Published" : ""}</summary>
-        <div className="mt-2 space-y-2">
-          {enabled && (
-            <form
-              key={publication?.slug ?? "private"}
-              aria-label="Publish ticket"
-              method="post"
-              onSubmit={publish}
-              className="space-y-3"
-            >
-              <p className="time-detail">
-                Anyone with the link can see the token, original reason,
-                intended action, cooldown, market result and final decision.
-              </p>
-              <DisclosureOptions
-                available={fields}
-                defaults={publication?.fields}
-              />
-              {pilot && (
-                <label className="flex min-h-8 items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    name="blindConsent"
-                    defaultChecked={publication?.blindConsent ?? false}
-                  />
-                  Include in Blind Thaw
-                </label>
-              )}
-              <button
-                type="submit"
-                className="action action-secondary"
-                disabled={busy}
+      <Link
+        className="text-action"
+        href={`/iceboxes/new?token=${ticket.mint}&duration=${ticket.duration}`}
+        prefetch={false}
+      >
+        Start an Icebox for {ticket.symbol}
+      </Link>
+      {(enabled || publication) && (
+        <details className="market-details">
+          <summary>Open Record{publication ? " · Published" : ""}</summary>
+          <div className="mt-2 space-y-2">
+            {enabled && (
+              <form
+                key={publication?.slug ?? "private"}
+                aria-label="Publish ticket"
+                method="post"
+                onSubmit={publish}
+                className="space-y-3"
               >
-                {publication ? "Save publication" : "Publish ticket"}
-              </button>
-            </form>
-          )}
-          {publicPath && (
-            <div className="flex flex-wrap items-center gap-x-3">
-              {enabled && (
-                <>
-                  <a
-                    className="text-action"
-                    href={publicPath}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Open Record{" "}
-                    <span className="sr-only">(opens in a new tab)</span>
-                  </a>
-                  <button
-                    type="button"
-                    className="text-action"
-                    disabled={busy}
-                    onClick={() => void copyLink()}
-                  >
-                    Copy link
-                  </button>
-                </>
-              )}
-              <ConfirmAction
-                label="Withdraw publication"
-                description="This removes the public link and any Blind Thaw entry. Downloaded images and other copies can’t be recalled."
-                disabled={busy}
-                onConfirm={() => void save("DELETE")}
-              />
-            </div>
-          )}
-          <p className="time-detail" role="status">
-            {status}
-          </p>
-          {error && (
-            <p className="notice" role="alert">
-              {error}
+                <p className="time-detail">
+                  Anyone with the link can see the token, original reason,
+                  intended action, cooldown, market result and final decision.
+                </p>
+                <DisclosureOptions
+                  available={fields}
+                  defaults={publication?.fields}
+                />
+                {pilot && (
+                  <label className="flex min-h-8 items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      name="blindConsent"
+                      defaultChecked={publication?.blindConsent ?? false}
+                    />
+                    Include in Blind Thaw
+                  </label>
+                )}
+                <button
+                  type="submit"
+                  className="action action-secondary"
+                  disabled={busy}
+                >
+                  {publication ? "Save publication" : "Publish ticket"}
+                </button>
+              </form>
+            )}
+            {publicPath && (
+              <div className="flex flex-wrap items-center gap-x-3">
+                {enabled && (
+                  <>
+                    <a
+                      className="text-action"
+                      href={publicPath}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open Record{" "}
+                      <span className="sr-only">(opens in a new tab)</span>
+                    </a>
+                    <button
+                      type="button"
+                      className="text-action"
+                      disabled={busy}
+                      onClick={() => void copyLink()}
+                    >
+                      Copy link
+                    </button>
+                  </>
+                )}
+                <ConfirmAction
+                  label="Withdraw publication"
+                  description="This removes the public link and any Blind Thaw entry. Downloaded images and other copies can’t be recalled."
+                  disabled={busy}
+                  onConfirm={() => void save("DELETE")}
+                />
+              </div>
+            )}
+            <p className="time-detail" role="status">
+              {status}
             </p>
-          )}
-        </div>
-      </details>
+            {error && (
+              <p className="notice" role="alert">
+                {error}
+              </p>
+            )}
+          </div>
+        </details>
+      )}
     </section>
   );
 }

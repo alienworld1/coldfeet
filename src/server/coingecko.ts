@@ -1,7 +1,12 @@
 import "server-only";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { db } from "./db";
-import { chartQuery, normalizeChart, type ChartWindow } from "./chart-facts";
+import {
+  chartQuery,
+  normalizeChart,
+  parseMinuteCandles,
+  type ChartWindow,
+} from "./chart-facts";
 import { marketKey } from "./config";
 import {
   type FetchFacts,
@@ -10,6 +15,7 @@ import {
   selectAssets,
   WRAPPED_SOL,
 } from "./market-facts";
+import type { Scope } from "@/lib/tickets";
 import { marketCache, providerBackoff } from "./schema";
 import { takeRate } from "./rate-limit";
 
@@ -72,7 +78,7 @@ async function pauseProvider(delayMs: number) {
 }
 
 async function marketFetch(
-  kind: "search" | "snapshot" | "chart" | "wallet",
+  kind: "search" | "snapshot" | "chart" | "wallet" | "replay",
   url: URL,
   scheduled = false,
 ) {
@@ -81,6 +87,8 @@ async function marketFetch(
   if (kind === "chart" && !(await takeRate("coingecko", "chart", 12)))
     throw new MarketError("budget", 60_000);
   if (kind === "wallet" && !(await takeRate("coingecko", "wallet", 12)))
+    throw new MarketError("budget", 60_000);
+  if (kind === "replay" && !(await takeRate("coingecko", "replay", 15)))
     throw new MarketError("budget", 60_000);
   const budget =
     scheduled || kind === "chart" || kind === "wallet"
@@ -102,7 +110,9 @@ async function marketFetch(
       cache: "no-store",
       redirect: "error",
       signal: AbortSignal.timeout(
-        kind === "search" || kind === "wallet" ? 8000 : 5000,
+        kind === "search" || kind === "wallet" || kind === "replay"
+          ? 8000
+          : 5000,
       ),
       headers: { "x-cg-pro-api-key": key, Accept: "application/json" },
     });
@@ -273,4 +283,28 @@ export async function sampleWalletPage(
   );
   url.search = params.toString();
   return marketFetch("wallet", url);
+}
+
+/** Fetches recent 1-minute OHLCV candles for Blind Thaw live replays using the interactive lane. */
+export async function sampleReplayCandles(
+  scope: Scope,
+  beforeSeconds: number,
+  limit: number,
+) {
+  const url = new URL(
+    `/api/v3/onchain/networks/solana/pools/${scope.pool}/ohlcv/minute`,
+    marketOrigin,
+  );
+  url.search = new URLSearchParams({
+    currency: "usd",
+    token: scope.poolSide,
+    aggregate: "1",
+    before_timestamp: String(beforeSeconds),
+    include_empty_intervals: "false",
+    limit: String(limit),
+  }).toString();
+  const { payload, fetchFacts } = await marketFetch("replay", url);
+  const candles = parseMinuteCandles(payload, scope.mint);
+  if (!candles) throw new MarketError("contract");
+  return { candles, fetchedAt: fetchFacts.fetchedAt };
 }

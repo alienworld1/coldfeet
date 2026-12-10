@@ -26,7 +26,7 @@ import type { TicketAction } from "@/server/ticket-service";
 import { ConfirmAction } from "./confirm-action";
 import { CurrentMarket, TicketResult } from "./ticket-market";
 import { WalletEvidencePanel } from "./wallet-evidence";
-import { canShareTicket } from "@/lib/sharing";
+import { canExportReceipt } from "@/lib/sharing";
 import type { PublicationState } from "@/server/sharing-input";
 import { TicketSharing } from "./ticket-sharing";
 
@@ -551,8 +551,7 @@ export function TicketJourney({
           {saved}
         </p>
         {ticket.state === "opened" &&
-          canShareTicket(ticket) &&
-          (shareEnabled || publication.settings) && (
+          (canExportReceipt(ticket, shareEnabled) || publication.settings) && (
             <TicketSharing
               ticket={ticket}
               enabled={shareEnabled}
