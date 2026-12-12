@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { telegramConfig } from "@/server/config";
+import {
+  defaultTelegramBotUsername,
+  telegramBotUsername,
+  telegramConfig,
+} from "@/server/config";
 import { reasonSummary } from "@/server/icebox-membership";
 import {
   coinGeckoCredit,
@@ -20,6 +24,22 @@ describe("Icebox projections", () => {
     vi.stubEnv("TELEGRAM_WEBHOOK_SECRET", "");
     try {
       expect(telegramConfig()).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("falls back to the default Slush handle when TELEGRAM_BOT_USERNAME is unset or invalid", () => {
+    try {
+      vi.stubEnv("TELEGRAM_BOT_USERNAME", "");
+      expect(defaultTelegramBotUsername).toBe("coldfeet_slush_bot");
+      expect(telegramBotUsername()).toBe("coldfeet_slush_bot");
+
+      vi.stubEnv("TELEGRAM_BOT_USERNAME", "invalid_handle");
+      expect(telegramBotUsername()).toBe("coldfeet_slush_bot");
+
+      vi.stubEnv("TELEGRAM_BOT_USERNAME", "ColdFeetFixtureBot");
+      expect(telegramBotUsername()).toBe("ColdFeetFixtureBot");
     } finally {
       vi.unstubAllEnvs();
     }

@@ -1,10 +1,14 @@
 import Link from "next/link";
-import { ArrowRight, Snowflake } from "lucide-react";
+import { ArrowRight, ExternalLink, Snowflake } from "lucide-react";
 import { Mascot } from "@/components/mascot";
 import { StartTicket } from "@/components/start-ticket";
 import { actorId } from "@/server/session";
 import { listTickets } from "@/server/ticket-service";
-import { blindPilotOrder, sharingEnabled } from "@/server/config";
+import {
+  blindPilotOrder,
+  sharingEnabled,
+  telegramBotUsername,
+} from "@/server/config";
 import { durations } from "@/lib/tickets";
 import { address } from "@/server/market-facts";
 
@@ -22,6 +26,7 @@ export default async function Home({
   );
   const tickets = actor ? await listTickets(actor) : [];
   const pilotMode = sharingEnabled() && blindPilotOrder().length > 0;
+  const botUsername = telegramBotUsername();
   return (
     <main className="shell home" id="main">
       <div className="home-top">
@@ -131,6 +136,42 @@ export default async function Home({
           </ul>
         </section>
       )}
+      <section className="slush-card" aria-labelledby="slush-home-title">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2
+              id="slush-home-title"
+              className="font-display text-base font-bold"
+            >
+              Slush on Telegram
+            </h2>
+            <span className="meta-chip meta-chip-mono">@{botUsername}</span>
+          </div>
+          <span className="meta-chip">Group &amp; DM</span>
+        </div>
+        <p className="mt-2 text-sm text-muted">
+          Add Slush to a group chat and run{" "}
+          <code className="font-mono text-foreground">/cool SOL 15m</code> to
+          put the whole chat on ice, or message it privately.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <Link
+            href="/telegram"
+            prefetch={false}
+            className="action action-secondary text-sm"
+          >
+            How Slush works <ArrowRight size={16} aria-hidden="true" />
+          </Link>
+          <a
+            href={`https://t.me/${botUsername}`}
+            target="_blank"
+            rel="noreferrer"
+            className="text-action"
+          >
+            Open in Telegram <ExternalLink size={14} aria-hidden="true" />
+          </a>
+        </div>
+      </section>
     </main>
   );
 }

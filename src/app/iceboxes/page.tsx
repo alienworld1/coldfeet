@@ -20,13 +20,22 @@ export default async function Iceboxes() {
           Share the wait. Keep your decision private.
         </p>
       </div>
-      <Link
-        className="action action-primary"
-        href="/iceboxes/new"
-        prefetch={false}
-      >
-        Create an Icebox
-      </Link>
+      <div className="flex flex-wrap items-center gap-3">
+        <Link
+          className="action action-primary"
+          href="/iceboxes/new"
+          prefetch={false}
+        >
+          Create an Icebox
+        </Link>
+        <Link
+          className="action action-secondary"
+          href="/telegram"
+          prefetch={false}
+        >
+          Use Slush in Telegram <ArrowRight size={16} aria-hidden="true" />
+        </Link>
+      </div>
       {created.length > 0 && (
         <section className="returning" aria-labelledby="your-iceboxes">
           <h2 id="your-iceboxes">Your Iceboxes</h2>

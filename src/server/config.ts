@@ -49,9 +49,18 @@ export function rateLimitSecret() {
   return secret.parse(process.env.RATE_LIMIT_HASH_SECRET);
 }
 
+const telegramUsername = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{1,28}bot$/i);
+
+export const defaultTelegramBotUsername = "coldfeet_slush_bot";
+
+export function telegramBotUsername() {
+  const parsed = telegramUsername.safeParse(process.env.TELEGRAM_BOT_USERNAME);
+  return parsed.success ? parsed.data : defaultTelegramBotUsername;
+}
+
 const telegramSettings = z.object({
   token: z.string().regex(/^\d{5,16}:[A-Za-z0-9_-]{25,70}$/),
-  name: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{1,28}bot$/i),
+  name: telegramUsername,
   webhookSecret: z.string().regex(/^[A-Za-z0-9_-]{32,256}$/),
 });
 

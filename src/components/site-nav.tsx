@@ -9,6 +9,7 @@ import { ThemeControl } from "./theme-control";
 const links = [
   { href: "/blind", label: "Blind Thaw" },
   { href: "/iceboxes", label: "Iceboxes" },
+  { href: "/telegram", label: "Telegram" },
   { href: "/record", label: "My Record" },
 ];
 
